@@ -203,14 +203,14 @@ export default function Home() {
       <section className="landing-hero-section">
         <div className="landing-hero-content">
           <div className="trust-badge">
-            <span>⭐</span> Trusted by 2,000+ students
+            <span>⭐</span> Peer tutoring at Howard
           </div>
           <h1 className="landing-hero-title">
             Learn from peers who{" "}
             <span className="landing-hero-accent">actually get it</span>
           </h1>
           <p className="landing-hero-subtitle">
-            Connect with verified student tutors who excelled in your exact courses. Real grades, real experience, real results.
+            Find Howard students who tutor your subjects and have time to help.
           </p>
           <div className="landing-hero-actions">
             <Link to="/browse" className="btn btn-primary">
@@ -257,28 +257,6 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Statistics Section */}
-      <section className="landing-stats-section">
-        <div className="stats-grid">
-          <div className="stat-item">
-            <div className="stat-number">500+</div>
-            <div className="stat-label">Verified Tutors</div>
-          </div>
-          <div className="stat-item">
-            <div className="stat-number">50+</div>
-            <div className="stat-label">Subjects</div>
-          </div>
-          <div className="stat-item">
-            <div className="stat-number">4.9</div>
-            <div className="stat-label">Avg. Rating</div>
-          </div>
-          <div className="stat-item">
-            <div className="stat-number">10k+</div>
-            <div className="stat-label">Sessions</div>
-          </div>
-        </div>
-      </section>
-
       {/* Features Section */}
       <section id="features" className="landing-features-section">
         <div className="landing-section-content">
@@ -290,8 +268,8 @@ export default function Home() {
             {[
               {
                 icon: "✓",
-                title: "Verified Tutors",
-                description: "Every tutor's qualifications are verified through academic transcripts. No guesswork."
+                title: "Tutor Profiles",
+                description: "Compare subjects, availability, and tutor bios before you request help."
               },
               {
                 icon: "⚡",
@@ -398,7 +376,7 @@ export default function Home() {
             <div className="footer-brand-content">
               <span className="footer-brand-name">TutorLink</span>
               <p className="footer-description">
-                Connecting students with verified peer tutors for better learning outcomes.
+                Connecting students with peer tutors for better learning outcomes.
         </p>
       </div>
           </div>

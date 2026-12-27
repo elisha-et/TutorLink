@@ -1,3 +1,4 @@
+import { destination } from "../destination";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
@@ -20,22 +21,12 @@ export default function VerifyEmail() {
 
     // Check URL for verification tokens (Supabase adds these)
     const hashParams = new URLSearchParams(window.location.hash.substring(1));
-    const accessToken = hashParams.get("access_token");
-    const type = hashParams.get("type");
     const error = hashParams.get("error");
     const errorDescription = hashParams.get("error_description");
 
     if (error) {
       setStatus("error");
       setErrorMsg(errorDescription || "Verification failed");
-      return;
-    }
-
-    if (accessToken && type === "signup") {
-      // Token is in URL, Supabase client should handle this automatically
-      setStatus("verified");
-      // Redirect to home after showing success message
-      setTimeout(() => nav("/"), 2500);
       return;
     }
 
@@ -55,14 +46,24 @@ export default function VerifyEmail() {
           setErrorMsg(error.message);
         } else {
           setStatus("verified");
-          setTimeout(() => nav("/"), 2500);
+          setTimeout(() => nav(destination(location), { replace: true }), 2500);
         }
       });
       return;
     }
 
-    // No token and no email from state - show generic message
-    setStatus("sent");
+    // Supabase processes implicit callback tokens and may clear the URL first.
+    let active = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error || !data.session) {
+        setStatus("error");
+        setErrorMsg("Unable to confirm this link. Try signing in.");
+        return;
+      }
+      nav(destination(location), { replace: true });
+    });
+    return () => { active = false; };
   }, [location, nav]);
 
   return (
@@ -126,7 +127,7 @@ export default function VerifyEmail() {
         )}
 
         <div style={{ marginTop: "24px" }}>
-          <Link to="/login" className="link">
+          <Link to={"/login?next=" + encodeURIComponent(destination(location))} className="link">
             Back to Login
           </Link>
         </div>

@@ -38,3 +38,5 @@ api/.env
 *.sqlite
 *.sqlite3
 api/app.db
+# Supabase CLI local state
+supabase/.temp/

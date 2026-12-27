@@ -378,7 +378,7 @@ function RequestCard({ request, onClose }) {
       )}
 
       {/* Close Request Button */}
-      {!isClosed && (
+      {!isClosed && request.status !== "declined" && (
         <div style={{ marginTop: "16px", paddingTop: "16px", borderTop: "1px solid var(--border)" }}>
           {closeError && (
             <div className="notice error" style={{ marginBottom: "12px", fontSize: "13px" }}>

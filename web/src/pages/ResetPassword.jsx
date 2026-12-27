@@ -1,104 +1,27 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "../auth";
-import { useNavigate, Link, useLocation } from "react-router-dom";
-import { supabase } from "../lib/supabase";
+import { useNavigate, Link } from "react-router-dom";
+import { recoveryUser } from "../lib/supabase";
 
 export default function ResetPassword() {
-  const { updatePassword, user, loading, session } = useAuth();
+  const { updatePassword, loading, session } = useAuth();
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [err, setErr] = useState("");
   const [success, setSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const nav = useNavigate();
-  const location = useLocation();
-
-  // Check URL for recovery token SYNCHRONOUSLY on mount
-  // Use useState with function initializer to check immediately
-  const [hasToken, setHasToken] = useState(() => {
-    // Check hash params (Supabase adds these when redirecting from email)
-    const hashParams = new URLSearchParams(window.location.hash.substring(1));
-    const accessToken = hashParams.get("access_token");
-    const type = hashParams.get("type");
-    
-    // Check search params as well
-    const searchParams = new URLSearchParams(window.location.search);
-    const tokenHash = searchParams.get("token_hash");
-    const tokenType = searchParams.get("type");
-
-    // If we have a recovery token in the URL, return true
-    // DON'T clear the hash yet - let Supabase process it first to establish session
-    if ((accessToken && type === "recovery") || (tokenHash && tokenType === "recovery")) {
-      return true;
-    }
-    return false;
-  });
-
-  const [isRecoverySession, setIsRecoverySession] = useState(hasToken);
-
-  // Wait for Supabase to process the token and establish session
+  const [recoveryId, setRecoveryId] = useState(undefined);
   useEffect(() => {
-    // If we found a token in URL, wait for Supabase to process it
-    if (hasToken) {
-      setIsRecoverySession(true);
-      
-      // Wait a bit for Supabase to process the hash and establish session
-      // Then clear the hash from URL
-      const timeoutId = setTimeout(() => {
-        if (window.location.hash) {
-          window.history.replaceState(null, "", window.location.pathname + window.location.search);
-        }
-      }, 500);
-      
-      return () => clearTimeout(timeoutId);
-    }
-
-    // If we have a session but no token in URL, check if it's a recovery session
-    // Recovery sessions: user has session but minimal profile (no roles/name)
-    // This happens when Supabase auto-processes the recovery token
-    if (session && session.user && !hasToken) {
-      // Check if user has minimal profile (typical of recovery sessions)
-      const hasMinimalProfile = !user?.roles || (Array.isArray(user.roles) && user.roles.length === 0 && !user.name);
-      if (hasMinimalProfile) {
-        // This is likely a recovery session - allow password reset
-        setHasToken(true);
-        setIsRecoverySession(true);
-        return;
-      }
-    }
-
-    // If no session and no token after a delay, show error
-    if (!session && !hasToken && !loading) {
-      const timeoutId = setTimeout(() => {
-        setErr("Invalid or missing reset token. Please request a new password reset link.");
-      }, 2000);
-      return () => clearTimeout(timeoutId);
-    }
-  }, [session, user, hasToken, loading]);
-
-  // Only redirect if user is logged in AND it's NOT a recovery session
-  useEffect(() => {
-    if (!loading && user && !isRecoverySession) {
-      // User is logged in normally, not from recovery - redirect to dashboard
-      nav("/", { replace: true });
-    }
-  }, [user, loading, nav, isRecoverySession]);
-
-  // Show loading while checking auth
-  if (loading) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <p style={{ textAlign: "center", color: "var(--muted)" }}>Loading...</p>
-        </div>
-      </div>
-    );
-  }
-
-  // Don't render form if user is logged in AND it's NOT a recovery session (will redirect)
-  if (user && !isRecoverySession) {
-    return null;
-  }
+    recoveryUser.then(setRecoveryId);
+  }, []);
+  const hasToken = Boolean(recoveryId && recoveryId === session?.user.id);
+  if (loading || recoveryId === undefined) return <p role="status">Checking reset link...</p>;
+  if (!hasToken && !success && !isLoading) return (
+    <main role="alert">
+      Invalid or expired reset link. <Link to="/forgot-password">Request a new link</Link>
+    </main>
+  );
 
   async function onSubmit(e) {
     e.preventDefault();
@@ -121,14 +44,14 @@ export default function ResetPassword() {
     }
 
     // Ensure we have a session before attempting to update password
-    if (!session) {
+    if (!hasToken) {
       setErr("Auth session missing! Please click the reset link from your email again.");
       return;
     }
 
     setIsLoading(true);
     try {
-      await updatePassword(password);
+      await updatePassword(password, recoveryId);
       setSuccess(true);
       // Redirect to login after 2 seconds
       setTimeout(() => {
@@ -144,16 +67,6 @@ export default function ResetPassword() {
     } finally {
       setIsLoading(false);
     }
-  }
-
-  if (!hasToken && !err) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <p style={{ textAlign: "center", color: "var(--muted)" }}>Loading...</p>
-        </div>
-      </div>
-    );
   }
 
   return (

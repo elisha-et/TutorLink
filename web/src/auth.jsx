@@ -125,54 +125,37 @@ export function AuthProvider({ children }) {
     }
 
     try {
-      // Try querying profiles table - handle 406 and other errors gracefully
-      // Use a simpler query format to avoid 406 errors
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("id, role, roles, active_role, name, phone")
-        .eq("id", userId)
-        .maybeSingle(); // Use maybeSingle instead of single to handle missing rows gracefully
-      
-      // If 406 error or profile not found, just return (user already has minimal data)
-      if (error) {
-        if (error.code === "PGRST116" || error.status === 406 || error.message?.includes("406")) {
-          // Don't update user - keep the minimal data that was already set
-          return;
-        }
-        // For other errors, return without updating - user already has minimal data
-        return;
+      const { data: { user: account } } = await supabase.auth.getUser();
+      if (account?.id !== userId) throw new Error();
+      const read = () => supabase.from("profiles")
+        .select("id, role, roles, active_role, name, phone").eq("id", userId).maybeSingle();
+      let { data, error } = await read();
+      if (error) throw error;
+      if (!data) {
+        const meta = account.user_metadata || {};
+        const roles = Array.isArray(meta.roles)
+          ? meta.roles.filter(role => ["student", "tutor"].includes(role)) : [];
+        if (!roles.length || !meta.name) throw new Error();
+        const created = await supabase.from("profiles").upsert({
+          id: userId, name: meta.name, roles, role: roles[0], active_role: roles[0],
+        }, { ignoreDuplicates: true });
+        if (created.error) throw created.error;
+        data = (await read()).data;
       }
-
-      // Profile data loaded successfully - update user with full profile
-      if (data) {
-        // Get auth user to combine with profile data
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        
-        if (authUser) {
-          // Handle both old (single role) and new (roles array) schema
-          let roles = data.roles || [];
-          let activeRole = data.active_role;
-          
-          // Fallback: if roles array is empty but old role field exists, use it
-          if (roles.length === 0 && data.role) {
-            roles = [data.role];
-            activeRole = data.role;
-          }
-          
-          setUser({
-            id: authUser.id,
-            email: authUser.email,
-            roles: roles,
-            activeRole: activeRole,
-            // Keep legacy 'role' for backward compatibility
-            role: activeRole,
-            name: data.name,
-            phone: data.phone,
-          });
-        }
+      const roles = data.roles?.length ? data.roles : [data.role].filter(Boolean);
+      if (!roles.length) throw new Error();
+      if (roles.includes("tutor")) {
+        const tutor = await supabase.from("tutor_profiles").upsert(
+          { id: userId }, { ignoreDuplicates: true });
+        if (tutor.error) throw tutor.error;
       }
-    } catch (err) {
-      // Don't set user to null on error - keep the minimal data that was already set
+      const activeRole = data.active_role || roles[0];
+      setUser(prev => prev?.id === userId ? {
+        id: userId, email: account.email, roles, activeRole, role: activeRole,
+        name: data.name, phone: data.phone,
+      } : prev);
+    } catch {
+      setUser(prev => prev?.id === userId ? { ...prev, profileError: true } : prev);
     }
   }
 
@@ -247,7 +230,7 @@ export function AuthProvider({ children }) {
       }
 
       // Build updated roles array from existing data
-      const existingRolesArray = Array.isArray(existingProfile.roles) 
+      const existingRolesArray = Array.isArray(existingProfile.roles) && existingProfile.roles.length
         ? existingProfile.roles 
         : (existingProfile.role ? [existingProfile.role] : []);
       
@@ -362,7 +345,8 @@ export function AuthProvider({ children }) {
   }
 
   // Register new user
-  async function registerUser({ name, email, password, roles }) {
+  async function registerUser({ name, email, password, roles, next = "/" }) {
+    if (import.meta.env.VITE_REVIEW_MODE === "true") throw new Error("Use the supplied test accounts. Registration and password changes are disabled in this review.");
     if (!supabase) {
       throw new Error("Supabase client not initialized. Please check your configuration.");
     }
@@ -395,7 +379,7 @@ export function AuthProvider({ children }) {
       email,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/verify-email`,
+        emailRedirectTo: `${window.location.origin}/verify-email?next=${encodeURIComponent(next)}`,
         data: {
           name,
           roles: rolesArray,
@@ -420,60 +404,6 @@ export function AuthProvider({ children }) {
     // Check if user was created (not just a duplicate signup attempt)
     if (!authData.user) {
       throw new Error("Failed to create account. Please try again.");
-    }
-
-    // Wait a moment for the trigger to create the profile
-    // The database trigger should automatically create the profile
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    // Verify profile was created by trigger, or create it manually as fallback
-    const { data: existingProfile, error: checkError } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("id", authData.user.id)
-      .maybeSingle();
-
-    if (!existingProfile) {
-      // Trigger didn't create it, try manually
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .insert({
-          id: authData.user.id,
-          role: activeRole,
-          roles: rolesArray,
-          active_role: activeRole,
-          name,
-        });
-
-      if (profileError) {
-        console.error("Profile creation error:", profileError);
-        // Don't throw - user was created, they can complete profile later
-      }
-    }
-
-    // If tutor role is selected, verify tutor_profiles exists
-    if (rolesArray.includes("tutor")) {
-      await new Promise(resolve => setTimeout(resolve, 300));
-      
-      const { data: existingTutorProfile } = await supabase
-        .from("tutor_profiles")
-        .select("id")
-        .eq("id", authData.user.id)
-        .maybeSingle();
-
-      if (!existingTutorProfile) {
-        // Trigger didn't create it, try manually
-        const { error: tutorError } = await supabase
-          .from("tutor_profiles")
-          .insert({
-            id: authData.user.id,
-          });
-
-        if (tutorError && !tutorError.message?.includes('duplicate') && 
-            !tutorError.code?.includes('23505')) {
-          console.error("Tutor profile creation error:", tutorError);
-        }
-      }
     }
 
     // Return the auth data (user needs to verify email before they can log in)
@@ -513,6 +443,7 @@ export function AuthProvider({ children }) {
 
   // Reset password - send reset email
   async function resetPassword(email) {
+    if (import.meta.env.VITE_REVIEW_MODE === "true") throw new Error("Use the supplied test accounts. Registration and password changes are disabled in this review.");
     if (!supabase) {
       throw new Error("Supabase client not initialized. Please check your configuration.");
     }
@@ -534,7 +465,8 @@ export function AuthProvider({ children }) {
   }
 
   // Update password - called after user clicks reset link
-  async function updatePassword(newPassword) {
+  async function updatePassword(newPassword, recoveryId) {
+    if (import.meta.env.VITE_REVIEW_MODE === "true") throw new Error("Use the supplied test accounts. Registration and password changes are disabled in this review.");
     if (!supabase) {
       throw new Error("Supabase client not initialized. Please check your configuration.");
     }
@@ -546,7 +478,7 @@ export function AuthProvider({ children }) {
 
     // Check if we have an active session
     const { data: { session: currentSession } } = await supabase.auth.getSession();
-    if (!currentSession) {
+    if (!recoveryId || recoveryId !== currentSession?.user.id) {
       throw new Error("Auth session missing! Please click the reset link from your email again.");
     }
 
@@ -579,6 +511,12 @@ export function AuthProvider({ children }) {
     updatePassword,
   };
   
+  if (user?.profileError) return (
+    <main role="alert">Unable to load your Howard profile.
+      <button onClick={() => loadUserProfile(user.id)}>Retry</button>
+      <button onClick={logout}>Sign out</button>
+    </main>
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

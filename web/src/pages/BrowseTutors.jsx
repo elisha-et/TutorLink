@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useRef } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../auth";
 import { searchTutors } from "../api";
 
@@ -43,21 +43,31 @@ export default function BrowseTutors() {
   // Check if user has student role
   const hasStudentRole = user && (user?.roles?.includes("student") || user?.role === "student");
 
-  async function search() {
+  const query = new URLSearchParams(useLocation().search).get("q") || "";
+  const latest = useRef(0);
+  useEffect(() => {
+    setSubject(query);
+    if (query.trim()) search(query);
+    else { setHasSearched(false); setLoading(false); setErr(""); }
+    return () => { latest.current++; };
+  }, [query]);
+
+  async function search(term = subject) {
+    const request = ++latest.current;
     setErr("");
     setLoading(true);
     setHasSearched(true);
     try {
       const data = await searchTutors({ 
-        subject: subject.trim() || undefined, 
+        subject: term.trim() || undefined,
         availability: availability.trim() || undefined,
         verifiedOnly 
       });
-      setResults(data);
+      if (request === latest.current) setResults(data);
     } catch (e) {
-      setErr(e?.response?.data?.detail || "Search failed");
+      if (request === latest.current) setErr(e?.response?.data?.detail || "Search failed");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   }
 
@@ -73,7 +83,7 @@ export default function BrowseTutors() {
       <div className="page-header">
         <h1 className="page-title">Find a Tutor</h1>
         <p className="page-sub">
-          Browse verified tutors and find the perfect match for your learning needs.
+          Browse tutor profiles and find the perfect match for your learning needs.
         </p>
       </div>
 
@@ -133,7 +143,7 @@ export default function BrowseTutors() {
 
           <button 
             className="btn btn-primary" 
-            onClick={search}
+            onClick={() => search()}
             disabled={loading}
             style={{ 
               display: "flex", 
@@ -165,7 +175,7 @@ export default function BrowseTutors() {
       )}
 
       {/* Results Section */}
-      {hasSearched && (
+      {hasSearched && !loading && !err && (
         <div>
           <div style={{ 
             display: "flex", 
@@ -344,7 +354,7 @@ export default function BrowseTutors() {
                 type="button"
                 onClick={() => {
                   setSubject(subj);
-                  setTimeout(search, 100);
+                  search(subj);
                 }}
                 style={{
                   padding: "6px 14px",

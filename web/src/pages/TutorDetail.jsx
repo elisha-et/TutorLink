@@ -219,53 +219,6 @@ export default function TutorDetail() {
           </div>
         )}
 
-        {/* Verification Status */}
-        {tutor.transcript_verification_status && (
-          <div
-            style={{
-              padding: "12px 16px",
-              borderRadius: "8px",
-              background:
-                tutor.transcript_verification_status === "verified"
-                  ? "rgba(16, 185, 129, 0.1)"
-                  : tutor.transcript_verification_status === "pending"
-                  ? "rgba(245, 158, 11, 0.1)"
-                  : "rgba(239, 68, 68, 0.1)",
-              border: `1px solid ${
-                tutor.transcript_verification_status === "verified"
-                  ? "rgba(16, 185, 129, 0.3)"
-                  : tutor.transcript_verification_status === "pending"
-                  ? "rgba(245, 158, 11, 0.3)"
-                  : "rgba(239, 68, 68, 0.3)"
-              }`,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
-              {tutor.transcript_verification_status === "verified" && (
-                <>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2">
-                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                    <polyline points="22 4 12 14.01 9 11.01" />
-                  </svg>
-                  <span style={{ color: "#10b981", fontWeight: 500 }}>
-                    Transcript verified on {new Date(tutor.transcript_verified_at).toLocaleDateString()}
-                  </span>
-                </>
-              )}
-              {tutor.transcript_verification_status === "pending" && (
-                <>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" strokeWidth="2">
-                    <circle cx="12" cy="12" r="10" />
-                    <path d="M12 6v6l4 2" />
-                  </svg>
-                  <span style={{ color: "#f59e0b", fontWeight: 500 }}>
-                    Transcript verification pending
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Request Help Button */}
