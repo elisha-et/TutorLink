@@ -121,7 +121,7 @@ export function CourseBox({value, onChange, onPick, label="Howard course", selec
     <input ref={input} className={home ? "subject-search-input" : "input"}
       role="combobox" aria-label={label} aria-autocomplete="list" autoComplete="off"
       aria-expanded={visible} aria-controls={visible ? list : undefined} aria-activedescendant={current}
-      placeholder="Try MATH 156, calc or orgo" value={value} disabled={disabled}
+      placeholder={home?"Search by course name or code":"Try MATH 156, calc or orgo"} value={value} disabled={disabled}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onKeyDown={key}
       onChange={e => {onChange(e.target.value); setOpen(true); setActive(-1);}} />
     {visible && <CourseMenu key={value} list={list} options={options} active={active}
@@ -132,8 +132,8 @@ export function CourseBox({value, onChange, onPick, label="Howard course", selec
 
 export function CatalogSource() {
   return <small className="catalog-source">
-    Courses from the <a href="https://ous.howard.edu/media/2301" target="_blank" rel="noopener noreferrer">
-      Howard University 2025–26 Undergraduate Catalog</a>. Semester offerings may vary.
+    <a href="https://ous.howard.edu/media/2301" target="_blank" rel="noopener noreferrer">
+      Howard University 2025–26 Undergraduate Catalog</a> (2,549 courses)
   </small>;
 }
 

@@ -111,6 +111,25 @@ async function test() {
   assert.deepEqual(await badges(),[{verified_codes:['MATH 156']}])
   await db.exec("update course_reviews set status='revoked' where course_code='MATH 156'")
   assert.deepEqual(await badges(),[{verified_codes:[]}])
+  await db.exec('reset role')
+await db.exec(read('supabase/migrations/20261227200000_profile_photos.sql'))
+  for (const role of ['anon','authenticated']) {
+    await db.exec('set role '+role)
+    for(const table of ['profile_photos','directory_photos','request_photos'])
+      await deny('select * from '+table)
+    await deny('delete from profile_photos')
+    await deny('insert into profile_photos default values')
+  }
+  await db.exec(`set role service_role;
+    insert into profile_photos(owner_id,audience,jpeg) values
+      ('${owner}','tutor','demo'), ('${owner}','student','self'), ('${student}','student','priv'),
+      ('${pending}','tutor','nope')`)
+  assert.deepEqual(await rows('select jpeg from directory_photos'),[{jpeg:'demo'}])
+  assert.deepEqual(await rows("select jpeg from request_photos where tutor_id='"+owner+"'"),[{jpeg:'priv'},{jpeg:'priv'}])
+  assert.deepEqual(await rows("select jpeg from request_photos where tutor_id='"+external+"'"),[])
+  await db.exec("delete from profile_photos")
+  assert.deepEqual(await rows("select * from request_photos"),[])
+  assert.deepEqual(await rows("select * from directory_photos"),[])
   await db.close()
   console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }

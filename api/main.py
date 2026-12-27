@@ -18,7 +18,11 @@ import base64
 import json
 import uuid
 import io
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Literal
+from fastapi import Request, Response
+from starlette.concurrency import run_in_threadpool
+from photos import thumbnail, MAX_BYTES
 from dotenv import load_dotenv
 from supabase import create_client, Client
 import re
@@ -818,3 +822,71 @@ def get_my_roles(current_user: dict = Depends(get_current_user)):
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail="Operation failed. Please retry.")
+
+
+# Photo access always goes through the API. No client-chosen owner on writes.
+def photo_result(query):
+    try:
+        rows = query.limit(1).execute().data
+        headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+        if not rows:
+            return Response(status_code=204, headers=headers)
+        return Response(base64.b64decode(rows[0]["jpeg"], validate=True),
+                        media_type="image/jpeg", headers=headers)
+    except Exception:
+        raise HTTPException(503, "Photo unavailable.") from None
+
+
+@app.get("/photos/tutors/{tutor_id}")
+def directory_photo(tutor_id: uuid.UUID):
+    return photo_result(supabase.table("directory_photos").select("jpeg").eq("owner_id", str(tutor_id)))
+
+
+@app.get("/help-requests/{req_id}/photo")
+def request_photo(req_id: uuid.UUID, current_user: dict = Depends(get_current_user)):
+    tutor = current_user["sub"]
+    if not user_has_role(tutor, "tutor"):
+        raise HTTPException(403, "Tutor role required")
+    return photo_result(supabase.table("request_photos").select("jpeg")
+                        .eq("request_id", str(req_id)).eq("tutor_id", tutor))
+
+
+def photo_owner(audience: Literal["student","tutor"], current_user: dict = Depends(get_current_user)):
+    uid = current_user["sub"]
+    if not user_has_role(uid, audience):
+        raise HTTPException(403, "Profile role required")
+    return {"owner_id": uid, "audience": audience}
+
+
+@app.get("/me/photo/{audience}")
+def own_photo(owner: dict = Depends(photo_owner)):
+    return photo_result(supabase.table("profile_photos").select("jpeg").eq("owner_id", owner["owner_id"]).eq("audience", owner["audience"]))
+
+
+@app.put("/me/photo/{audience}", status_code=204)
+async def save_photo(request: Request, owner: dict = Depends(photo_owner)):
+    if request.headers.get("x-share-photo") != owner["audience"]:
+        raise HTTPException(400, "Confirm who can see this photo.")
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > MAX_BYTES:
+            raise HTTPException(413, "Choose a photo smaller than 3 MB.")
+        data.extend(chunk)
+    image = await run_in_threadpool(thumbnail, data, request.headers.get("content-type"))
+    try:
+        supabase.table("profile_photos").upsert({
+            **owner, "jpeg": base64.b64encode(image).decode("ascii"),
+            "shared_at": datetime.now(timezone.utc).isoformat(),
+        }).execute()
+    except Exception:
+        raise HTTPException(503, "Could not save your photo.") from None
+    return Response(status_code=204)
+
+
+@app.delete("/me/photo/{audience}", status_code=204)
+def remove_photo(owner: dict = Depends(photo_owner)):
+    try:
+        supabase.table("profile_photos").delete().eq("owner_id", owner["owner_id"]).eq("audience", owner["audience"]).execute()
+    except Exception:
+        raise HTTPException(503, "Could not remove your photo.") from None
+    return Response(status_code=204)

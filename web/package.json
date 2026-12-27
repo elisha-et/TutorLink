@@ -10,9 +10,12 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^6.0.0",
+    "@fontsource/instrument-serif": "^6.0.0",
     "@supabase/supabase-js": "^2.86.2",
     "@tanstack/react-virtual": "3.15.4",
     "axios": "^1.12.2",
+    "lucide-react": "^1.96.0",
     "node": "^24.8.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",

@@ -14,7 +14,7 @@ export default function Register() {
   const [name, setName] = useState("");
   // Multi-select roles: array of selected roles
   const [selectedRoles, setSelectedRoles] = useState(
-    initialRole ? [initialRole] : ["student"]
+    ["tutor","student"].includes(initialRole) ? [initialRole] : ["student"]
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -120,100 +120,13 @@ export default function Register() {
         <h1 className="auth-title">Create your account</h1>
         <p className="auth-sub">Join TutorLink and start giving or getting help.</p>
 
-        {/* Multi-select role picker */}
-        <div style={{ marginBottom: "16px" }}>
-          <p style={{ 
-            fontSize: "14px", 
-            fontWeight: 600, 
-            marginBottom: "10px",
-            color: "var(--text)"
-          }}>
-            I want to be a... <span style={{ fontWeight: 400, color: "var(--muted)" }}>(select all that apply)</span>
-          </p>
-          <div style={{ display: "flex", gap: "12px" }}>
-            <label 
-              className={`role-checkbox ${selectedRoles.includes("student") ? "is-selected" : ""}`}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                padding: "14px 16px",
-                borderRadius: "10px",
-                border: selectedRoles.includes("student") 
-                  ? "2px solid var(--accent)" 
-                  : "2px solid var(--border)",
-                background: selectedRoles.includes("student") 
-                  ? "var(--accent-bg)" 
-                  : "var(--card)",
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={selectedRoles.includes("student")}
-                onChange={() => toggleRole("student")}
-                disabled={isLoading}
-                style={{ 
-                  width: "18px", 
-                  height: "18px",
-                  accentColor: "var(--accent)",
-                }}
-              />
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "15px" }}>Student</div>
-                <div style={{ fontSize: "12px", color: "var(--muted)" }}>Get tutoring help</div>
-              </div>
-            </label>
-
-            <label 
-              className={`role-checkbox ${selectedRoles.includes("tutor") ? "is-selected" : ""}`}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                gap: "10px",
-                padding: "14px 16px",
-                borderRadius: "10px",
-                border: selectedRoles.includes("tutor") 
-                  ? "2px solid var(--accent)" 
-                  : "2px solid var(--border)",
-                background: selectedRoles.includes("tutor") 
-                  ? "var(--accent-bg)" 
-                  : "var(--card)",
-                cursor: "pointer",
-                transition: "all 0.15s ease",
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={selectedRoles.includes("tutor")}
-                onChange={() => toggleRole("tutor")}
-                disabled={isLoading}
-                style={{ 
-                  width: "18px", 
-                  height: "18px",
-                  accentColor: "var(--accent)",
-                }}
-              />
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "15px" }}>Tutor</div>
-                <div style={{ fontSize: "12px", color: "var(--muted)" }}>Help other students</div>
-              </div>
-            </label>
-          </div>
-          {selectedRoles.length === 2 && (
-            <p style={{ 
-              fontSize: "12px", 
-              color: "var(--accent)", 
-              marginTop: "8px",
-              fontWeight: 500,
-            }}>
-              ✓ You can switch between roles anytime from the navigation bar
-            </p>
-          )}
-        </div>
+        <fieldset className="roles">
+          <legend>How will you use TutorLink? Select one or both.</legend>
+          {["student","tutor"].map(role=><label key={role}>
+            <input type="checkbox" checked={selectedRoles.includes(role)} onChange={()=>toggleRole(role)} disabled={isLoading}/>
+            {role==="student"?"Get help":"Tutor others"}
+          </label>)}
+        </fieldset>
 
         <form onSubmit={onSubmit} className="form-grid" style={{ marginTop: 10 }}>
           <label className="label">

@@ -58,6 +58,14 @@ with sync_playwright() as pw:
     page.set_default_timeout(4500)
     page.route("**/*", serve)
     page.goto(origin)
+    expect(page.locator("html")).to_have_attribute("data-theme","light")
+    page.get_by_role("button",name="Use dark mode").click()
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme","dark")
+    page.get_by_role("button",name="Use light mode").click()
+    page.wait_for_load_state("networkidle")
+    catalog_loads.clear()
+    page.reload()
     search = page.locator(".subject-search-input")
     search.click()
     menu = page.get_by_role("listbox")
@@ -96,12 +104,16 @@ with sync_playwright() as pw:
     search.press("Enter")
     page.wait_for_url("**/browse?q=ZULU*")
     page.get_by_text("Test Tutor",exact=True).first.wait_for()
+    expect(page.locator("h2").first).to_contain_text("ZULU 190")
     assert queries[-1] == "ZULU 190"
     page.go_back()
+    page.locator(".preview h3").first.wait_for()
     search.fill("calc")
     page.get_by_role("option").first.wait_for()
     search.press("ArrowDown")
     search.press("Enter")
+    page.wait_for_url("**/browse?q=MATH*")
+    expect(page.locator("h2").first).to_contain_text("MATH 156")
     page.get_by_text("Test Tutor",exact=True).first.click()
     assert queries[-1] == "MATH 156"
     assert len(catalog_loads)==1
@@ -110,6 +122,7 @@ with sync_playwright() as pw:
     page.get_by_text("Create an account",exact=True).click()
     assert parse_qs(urlparse(page.url).query)["next"] == ["/student/request?q=MATH+156&tutor_id=synthetic"]
     page.locator(".auth-card a[href^='/login']").first.click()
+    page.get_by_role("heading",name="Log in").wait_for()
     page.locator("input[type=email]").fill(account["email"])
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
@@ -117,6 +130,8 @@ with sync_playwright() as pw:
     page.goto(origin+"/browse")
     page.get_by_role("button",name="Chemistry").click()
     page.get_by_text("Test Tutor",exact=True).first.wait_for()
+    expect(page.locator("h2").first).to_contain_text("Chemistry")
+    page.wait_for_load_state("networkidle")
     assert queries[-1] == "Chemistry"
     signup = browser.new_page()
     signup.route("**/*", serve)

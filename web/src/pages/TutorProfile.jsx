@@ -1,3 +1,4 @@
+import Photo from "../components/Photo";
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth";
@@ -187,6 +188,7 @@ export default function TutorProfile() {
         </p>
       </div>
 
+      <Photo name={name} role="tutor"/>
       <div className="form-card">
         <form onSubmit={onSubmit} className="form-grid">
           {/* Basic Info Section */}

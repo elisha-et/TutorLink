@@ -1,218 +1,33 @@
+import {useEffect,useState} from "react";
+import {useLocation,Link,useParams} from "react-router-dom";
+import {ArrowLeft,ArrowRight} from "lucide-react";
+import {Avatar} from "../components/Photo";
 import {CourseList} from "../components/Courses";
-import { useState, useEffect } from "react";
-import { useParams, useNavigate, Link, useLocation } from "react-router-dom";
-import { getTutor } from "../api";
+import {getTutor} from "../api";
 
-export default function TutorDetail() {
-  const { tutor_id } = useParams();
-  const {search} = useLocation();
-  const navigate = useNavigate();
-  const [tutor, setTutor] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    async function loadTutor() {
-      if (!tutor_id) {
-        setError("Invalid tutor ID");
-        setLoading(false);
-        return;
-      }
-
-      try {
-        setLoading(true);
-        setError("");
-        const data = await getTutor(tutor_id);
-        setTutor(data);
-      } catch (e) {
-        setError(e?.response?.data?.detail || "Failed to load tutor profile");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    loadTutor();
-  }, [tutor_id]);
-
-  function handleRequestHelp() {
-    const params = new URLSearchParams(search);
-    const code = tutor.courses?.find(c => c.code.replace(" ","") ===
-      params.get("q")?.toUpperCase().replace(/[\s-]/g,""))?.code;
-    if (code) params.set("q",code);
-    params.set("tutor_id",tutor_id);
-    navigate("/student/request?"+params);
-  }
-
-  if (loading) {
-    return (
-      <div className="page-shell">
-        <div style={{ textAlign: "center", padding: "60px 24px" }}>
-          <svg
-            width="48"
-            height="48"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--accent)"
-            strokeWidth="2"
-            style={{ margin: "0 auto 16px", animation: "spin 1s linear infinite" }}
-          >
-            <circle cx="12" cy="12" r="10" opacity="0.25" />
-            <path d="M12 2a10 10 0 0 1 10 10" />
-          </svg>
-          <p style={{ color: "var(--muted)", fontSize: "15px" }}>Loading tutor profile...</p>
-        </div>
-        <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
-  }
-
-  if (error || !tutor) {
-    return (
-      <div className="page-shell">
-        <div className="form-card" style={{ textAlign: "center", padding: "48px 24px" }}>
-          <svg
-            width="64"
-            height="64"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="var(--error, #ef4444)"
-            strokeWidth="1.5"
-            style={{ margin: "0 auto 20px", opacity: 0.7 }}
-          >
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="8" x2="12" y2="12" />
-            <line x1="12" y1="16" x2="12.01" y2="16" />
-          </svg>
-          <h2 style={{ margin: "0 0 8px", fontSize: "20px", fontWeight: 600 }}>
-            Tutor Not Found
-          </h2>
-          <p style={{ margin: "0 0 24px", color: "var(--muted)", fontSize: "15px" }}>
-            {error || "The tutor profile you're looking for doesn't exist or has been removed."}
-          </p>
-          <Link to={"/browse"+search} className="btn btn-primary">
-            Browse Tutors
-          </Link>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="page-shell">
-      {/* Back Navigation */}
-      <div style={{ marginBottom: "16px" }}>
-        <Link
-          to={"/browse"+search}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            color: "var(--accent)",
-            textDecoration: "none",
-            fontSize: "14px",
-            fontWeight: 500,
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M19 12H5M12 19l-7-7 7-7" />
-          </svg>
-          Back to Browse
-        </Link>
-      </div>
-
-      {/* Header */}
-      <div className="page-header">
-        <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-          <h1 className="page-title" style={{ margin: 0 }}>{tutor.name}</h1>
-
-        </div>
-        <p className="page-sub">
-          View tutor profile and request help
-        </p>
-      </div>
-
-      {/* Tutor Profile Card */}
-      <div className="form-card">
-        {/* Bio Section */}
-        {tutor.bio && (
-          <div style={{ marginBottom: "24px" }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: "16px", fontWeight: 700 }}>
-              About
-            </h3>
-            <p style={{ margin: 0, fontSize: "15px", lineHeight: 1.6, color: "var(--text)" }}>
-              {tutor.bio}
-            </p>
-          </div>
-        )}
-
-        <h3>Courses</h3>
-        <CourseList tutor={tutor}/>
-
-        {/* Availability Section */}
-        {tutor.availability && tutor.availability.length > 0 && (
-          <div style={{ marginBottom: "24px" }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: "16px", fontWeight: 700, display: "flex", alignItems: "center", gap: "8px" }}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M12 6v6l4 2" />
-              </svg>
-              Availability
-            </h3>
-            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-              {tutor.availability.map((time, i) => (
-                <div
-                  key={i}
-                  style={{
-                    padding: "8px 12px",
-                    borderRadius: "8px",
-                    background: "var(--card)",
-                    fontSize: "14px",
-                    color: "var(--text)",
-                  }}
-                >
-                  {time}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-      </div>
-
-      {/* Request Help Button */}
-      <div className="form-card" style={{ marginTop: "24px" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-          <div>
-            <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 700 }}>
-              Ready to Get Help?
-            </h3>
-            <p style={{ margin: 0, fontSize: "14px", color: "var(--muted)", lineHeight: 1.5 }}>
-              Send a help request to {tutor.name} and they'll respond to schedule a tutoring session.
-            </p>
-          </div>
-          <button
-            className="btn btn-primary btn-lg"
-            onClick={handleRequestHelp}
-            disabled={!tutor.courses?.length && !tutor.legacy?.length}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "8px",
-            }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-              <line x1="9" y1="10" x2="15" y2="10" />
-              <line x1="12" y1="7" x2="12" y2="13" />
-            </svg>
-            Request Help from {tutor.name}
-          </button>
-        </div>
-      </div>
-
-      <footer className="page-foot">© 2026 TutorLink. All rights reserved.</footer>
-    </div>
-  );
+export default function TutorDetail(){
+  const {tutor_id}=useParams();
+  const {search}=useLocation();
+  const [tutor,setTutor]=useState(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    getTutor(tutor_id).then(t=>{if(live)setTutor(t);}).catch(()=>{if(live)setError(true);});
+    return ()=>{live=false;};
+  },[tutor_id]);
+  const params=new URLSearchParams(search);
+  params.set("tutor_id",tutor_id);
+  const code=tutor?.courses?.find(c=>c.code.replace(" ","")===params.get("q")?.toUpperCase().replace(/[\s-]/g,""))?.code;
+  if(code)params.set("q",code);
+  return <div className="page-shell"><Link className="link" to={"/browse"+search}><ArrowLeft/> Back to tutors</Link>
+    {error?<p role="alert">This tutor is unavailable.</p>:!tutor?<p>Loading tutor…</p>:
+      <section className="panel detail">
+        <div className="intro"><Avatar name={tutor.name} url={"/photos/tutors/"+tutor_id}/>
+          <div><small>Peer tutor</small><h1>{tutor.name}</h1><p>{tutor.bio}</p></div></div>
+        <h2>Courses</h2><CourseList tutor={tutor}/>
+        <h2>Availability</h2><p>{tutor.availability?.join(" · ")||"Include your preferred times in your request."}</p>
+        {(tutor.courses?.length>0||tutor.legacy?.length>0)&&<Link className="btn btn-primary" to={"/student/request?"+params}>Request Help from {tutor.name} <ArrowRight/></Link>}
+        <p>Contact details are shared after acceptance.</p>
+      </section>}
+  </div>;
 }
-

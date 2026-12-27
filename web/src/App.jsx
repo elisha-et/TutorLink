@@ -1,8 +1,8 @@
 // src/App.jsx
-import { Routes, Route, useLocation } from "react-router-dom";
-import { useAuth } from "./auth";
+import { Routes, Route } from "react-router-dom";
+
 import NavBar from "./components/NavBar";
-import LandingNavBar from "./components/LandingNavBar";
+
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
@@ -19,19 +19,10 @@ import StudentRequests from "./pages/StudentRequests";
 import TutorDetail from "./pages/TutorDetail";
 
 export default function App() {
-  const { pathname } = useLocation();
-  const { user, loading } = useAuth();
-  const isLandingPage = pathname === "/" && !loading && !user;
-
-  return (
-    <>
-      {import.meta.env.VITE_REVIEW_MODE === "true" && (
-        <div role="note" style={{ background: "#153356", color: "white", textAlign: "center", padding: "10px 14px", fontSize: "14px" }}>
-          Phase 1 preview · Use supplied test accounts and fictional details only. No real files or personal data.
-        </div>
-      )}
-      {isLandingPage ? <LandingNavBar /> : <NavBar />}
-      <div style={{ maxWidth: pathname === "/" && !user ? "100%" : 900, margin: "0 auto", padding: pathname === "/" && !user ? 0 : 16 }}>
+  return (<>
+    {import.meta.env.VITE_REVIEW_MODE === "true" && <div className="review" role="note">Phase 2 preview · Synthetic profiles only · Use demo accounts and fictional photos</div>}
+    <NavBar/>
+    <main>
       <Routes>
         {/* Public routes */}
         <Route path="/" element={<Home />} />
@@ -87,7 +78,8 @@ export default function App() {
           }
         />
       </Routes>
-    </div>
+    </main>
+    <footer className="end">TutorLink · Independent peer tutoring for Howard students. Unaffiliated with Howard University.</footer>
     </>
   );
 }

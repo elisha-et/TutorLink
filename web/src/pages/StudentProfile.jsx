@@ -1,3 +1,4 @@
+import Photo from "../components/Photo";
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth";
@@ -12,6 +13,7 @@ export default function StudentProfile() {
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
+  const [failed,setFailed]=useState(false);
   const [saving, setSaving] = useState(false);
   const [addingRole, setAddingRole] = useState(false);
 
@@ -34,26 +36,12 @@ export default function StudentProfile() {
           .eq("id", user.id)
           .maybeSingle();
 
-        if (error && error.code !== "PGRST116" && error.status !== 406) {
-          console.error("Error loading profile:", error);
-        }
-
-        // Set form fields - prioritize fetched data, then user state, then empty string
-        if (profile) {
-          setName(profile.name || "");
-          setPhone(profile.phone || "");
-        } else {
-          // Fall back to user state if profile fetch returned no data
-          setName(user.name || "");
-          setPhone(user.phone || "");
-        }
-        setEmail(user.email || "");
-      } catch (err) {
-        console.error("Profile load error:", err);
-        // Fall back to user state if fetch fails
-        setName(user.name || "");
-        setPhone(user.phone || "");
-        setEmail(user.email || "");
+        if(error||!profile)throw new Error();
+        setName(profile.name||"");
+        setPhone(profile.phone||"");
+        setEmail(user.email||"");
+      } catch {
+        setFailed(true);
       } finally {
         setLoading(false);
       }
@@ -115,6 +103,7 @@ export default function StudentProfile() {
     }
   }
 
+  if(failed)return <p role="alert">Profile unavailable. Reload before editing.</p>;
   if (loading) {
     return (
       <div className="page-shell">
@@ -143,6 +132,7 @@ export default function StudentProfile() {
         <p className="page-sub">Manage your profile information</p>
       </div>
 
+      <Photo name={name} role="student"/>
       <div className="form-card">
         <form onSubmit={onSubmit} className="form-grid">
           <label className="label">
