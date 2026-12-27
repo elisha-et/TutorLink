@@ -1045,3 +1045,7 @@ input, textarea, select, button { padding: 8px; border: 1px solid var(--border);
 .course-controls > * { min-width:0; }
 .course-controls .input { box-sizing:border-box; width:100%; }
 .course-controls select { font-size:16px; }
+
+.catalog-source { display:block; color:var(--muted); font-size:13px; font-weight:400; line-height:1.5; }
+.catalog-source a { color:inherit; text-decoration:underline; text-underline-offset:2px; }
+.subject-search-form .catalog-source { margin-top:10px; text-align:center; }

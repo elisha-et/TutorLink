@@ -130,6 +130,13 @@ export function CourseBox({value, onChange, onPick, label="Howard course", selec
   </div>;
 }
 
+export function CatalogSource() {
+  return <small className="catalog-source">
+    Courses from the <a href="https://ous.howard.edu/media/2301" target="_blank" rel="noopener noreferrer">
+      Howard University 2025–26 Undergraduate Catalog</a>. Semester offerings may vary.
+  </small>;
+}
+
 export function CourseList({tutor}) {
   if (!tutor.courses?.length)
     return <p>{tutor.legacy?.length ? "Earlier listing · " + tutor.legacy.join(", ") : "No courses listed"}</p>;

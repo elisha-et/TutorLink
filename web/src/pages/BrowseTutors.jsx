@@ -1,7 +1,7 @@
 import {useEffect, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
 import {searchTutors} from "../api";
-import {CourseBox, CourseList} from "../components/Courses";
+import {CatalogSource, CourseBox, CourseList} from "../components/Courses";
 
 export default function BrowseTutors() {
   const navigate = useNavigate();
@@ -42,6 +42,7 @@ export default function BrowseTutors() {
     <form className="form-card course-controls" onSubmit={e => {e.preventDefault(); submit(course);}}>
       <div className="label">Howard course
         <CourseBox value={course} onChange={setCourse} onPick={submit}/>
+        <CatalogSource/>
       </div>
       <label className="label">Availability
         <input className="input" value={availability} onChange={e => setAvailability(e.target.value)}

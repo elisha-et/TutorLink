@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth";
 import {useCatalog} from "../useCatalog";
-import {CourseBox} from "../components/Courses";
+import {CatalogSource, CourseBox} from "../components/Courses";
 
 export default function TutorProfile() {
   const { user, refreshProfile, addRole } = useAuth();
@@ -261,6 +261,7 @@ export default function TutorProfile() {
             <CourseBox label="Add a course" adding value={draft} onChange={setDraft}
               selected={codes || []} disabled={saving || codes?.length >= 24}
               onPick={code => {setCodes(prev => [...(prev || []),code]); setDraft("");}}/>
+            <CatalogSource/>
             <small>Select up to 24 courses. Listing a course does not verify it.</small>
             <ul className="course-list">{codes?.map(code => <li key={code}>
               <strong>{code}</strong> {courses.find(c => c.code===code)?.title}

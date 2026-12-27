@@ -1,4 +1,4 @@
-import {CourseBox} from "../components/Courses";
+import {CatalogSource, CourseBox} from "../components/Courses";
 // src/pages/Home.jsx
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
@@ -236,6 +236,7 @@ export default function Home() {
               onPick={code => nav("/browse?q="+encodeURIComponent(code))}/>
             <button className="btn btn-primary" type="submit">Find</button>
           </div>
+          <CatalogSource/>
         </form>
         <div className="popular-tags">
           <span className="popular-label">Popular:</span>
