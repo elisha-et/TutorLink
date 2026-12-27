@@ -1,65 +1,122 @@
-import {useEffect, useId, useMemo, useRef, useState} from "react";
+import {useCallback, useId, useLayoutEffect, useMemo, useRef, useState} from "react";
+import {defaultRangeExtractor, useVirtualizer} from "@tanstack/react-virtual";
 import {clean, useCatalog} from "../useCatalog";
 
-function suggestions(rows, value, excluded) {
+const EMPTY = [];
+
+function suggestions(rows, value) {
   const q = clean(value);
-  const compact = q.replaceAll(" ", "");
+  if (!q) return rows;
+  const words = q.split(" ");
+  const compact = words.join("");
   const parts = compact.match(/^([a-z]{3,5})(\d{1,3})$/);
   const exact = parts && parts[1].toUpperCase() + " " + parts[2].padStart(3, "0");
-  const ranked = [];
+  // Keep catalog order within each rank. No result limit, even for a single letter.
+  const groups = [[], [], [], [], []];
   for (const row of rows) {
-    if (excluded.includes(row.code)) continue;
-    const id = row.code.toLowerCase().replace(" ", "");
-    let rank;
-    if (!q) {
-      rank = ["MATH 156","MATH 157","CHEM 003","CHEM 141","PHYS 013","CSCI 135","BIOL 101","ECON 001"].indexOf(row.code);
-      if (rank === -1) continue;
-    } else if (row.code === exact) rank = 0;
-    else if (row.terms.includes(q)) rank = 1;
-    else if (id.startsWith(compact) || row.code.endsWith(q)) rank = 2;
-    else if (row.terms.some(t => t.startsWith(q))) rank = 3;
-    else if (q.split(" ").every(word => row.terms.some(t => t.includes(word)) || id.includes(word))) rank = 4;
-    else continue;
-    ranked.push({row,rank});
+    if (row.code === exact) groups[0].push(row);
+    else if (row.terms.includes(q)) groups[1].push(row);
+    else if (row.id.startsWith(compact) || row.code.endsWith(q)) groups[2].push(row);
+    else if (row.terms.some(t => t.startsWith(q))) groups[3].push(row);
+    else if (words.every(word => row.id.includes(word) || row.terms.some(t => t.includes(word)))) {
+      groups[4].push(row);
+    }
   }
-  return ranked.sort((a,b) => a.rank-b.rank).slice(0,10).map(item => item.row);
+  return groups.flat();
 }
 
-export function CourseBox({value, onChange, onPick, label="Howard course", excluded=[], disabled, home=false, adding=false}) {
+function CourseMenu({list, options, active, selected, select, failed, retry, loading}) {
+  const viewport = useRef(null);
+  const count = options.length;
+  // Keep aria-activedescendant mounted even when the user scrolls past it.
+  const rangeExtractor = useCallback(range => {
+    const indices = defaultRangeExtractor(range);
+    if (active >= 0 && active < range.count && !indices.includes(active)) {
+      indices.push(active);
+      indices.sort((a,b) => a-b);
+    }
+    return indices;
+  }, [active]);
+  const rows = useVirtualizer({
+    count, getScrollElement: () => viewport.current,
+    estimateSize: () => 54, overscan: 6, rangeExtractor,
+    getItemKey: useCallback(i => options[i].code, [options]),
+  });
+  useLayoutEffect(() => {
+    if (active >= 0 && active < count) rows.scrollToIndex(active, {align:"auto"});
+  }, [active, count, rows]);
+
+  return <div className="course-menu">
+    <div role="status" aria-live="polite">
+      {failed ? <>Catalog unavailable. <button type="button" onClick={retry}>Retry</button></> :
+        loading ? "Loading Howard courses…" :
+        count ? count.toLocaleString("en-US") + (count === 1 ? " course" : " courses") :
+        "No matching courses. Try a different code or title."}
+    </div>
+    <div ref={viewport} role="listbox" aria-label="Course suggestions" id={list}
+      aria-busy={loading} onMouseDown={e => e.preventDefault()}>
+      <div role="presentation" style={{height:rows.getTotalSize(), position:"relative"}}>
+        {rows.getVirtualItems().map(item => {
+          const {code,title} = options[item.index];
+          const alreadyListed = selected.includes(code);
+          return <div key={code} data-index={item.index} ref={rows.measureElement}
+            style={{transform:"translateY("+item.start+"px)"}}
+            role="option" id={list+"-"+item.index} aria-posinset={item.index+1}
+            aria-setsize={count} aria-selected={active===item.index} aria-disabled={alreadyListed}
+            onClick={() => { if (!alreadyListed) select(code); }}>
+            <strong>{code}</strong> {title}{alreadyListed && " · Already listed"}
+          </div>;
+        })}
+      </div>
+    </div>
+  </div>;
+}
+
+export function CourseBox({value, onChange, onPick, label="Howard course", selected=EMPTY, disabled, home=false, adding=false}) {
   const {courses,failed,retry} = useCatalog();
   const [open,setOpen] = useState(false);
   const [active,setActive] = useState(-1);
   const list = useId();
   const input = useRef(null);
-  const options = useMemo(() => suggestions(courses,value,excluded),[courses,value,excluded]);
+  const options = useMemo(() => suggestions(courses,value),[courses,value]);
   const visible = open && !disabled;
   const current = visible && options[active] ? list+"-"+active : undefined;
-  useEffect(() => {
-    if (current) document.getElementById(current)?.scrollIntoView({block:"nearest"});
-  },[current]);
-  function select(row) {
+  function close() {
     setOpen(false);
     setActive(-1);
-    onPick(row.code);
+  }
+  function select(code) {
+    close();
+    onPick(code);
   }
   function key(event) {
     if (event.nativeEvent.isComposing) return;
-    if (["ArrowDown","ArrowUp"].includes(event.key)) {
+    const {key} = event;
+    const edge = visible && (key === "Home" || key === "End") && (!value || active >= 0);
+    if (key === "ArrowDown" || key === "ArrowUp" || edge) {
       event.preventDefault();
       setOpen(true);
       const n = options.length;
-      if (n) setActive(event.key === "ArrowDown" ? (active+1)%n : (active<=0 ? n-1 : active-1));
-    } else if (event.key === "Escape") {
-      setOpen(false);
+      const step = key === "ArrowUp" || key === "End" ? -1 : 1;
+      let next = edge || active < 0 ? (step > 0 ? 0 : n-1) : (active+step+n)%n;
+      for (let i=0; i<n; i++) {
+        if (!selected.includes(options[next].code)) {
+          setActive(next);
+          return;
+        }
+        next = (next+step+n)%n;
+      }
       setActive(-1);
-    } else if (event.key === "Enter" && (current || adding)) {
+    } else if (key === "Escape") {
+      close();
+    } else if (key === "Enter" && (current || adding)) {
       event.preventDefault();
-      if (current) select(options[active]);
+      if (current && !selected.includes(options[active].code)) select(options[active].code);
       else setOpen(true);
-    } else if (event.key === "Enter") setOpen(false);
+    } else if (key === "Enter") close();
   }
   return <div className="course-box" onBlur={e => {
-    if (!e.currentTarget.contains(e.relatedTarget)) {setOpen(false); setActive(-1);}
+    if (!e.currentTarget.contains(e.relatedTarget)) close();
   }}>
     <input ref={input} className={home ? "subject-search-input" : "input"}
       role="combobox" aria-label={label} aria-autocomplete="list" autoComplete="off"
@@ -67,18 +124,9 @@ export function CourseBox({value, onChange, onPick, label="Howard course", exclu
       placeholder="Try MATH 156, calc or orgo" value={value} disabled={disabled}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onKeyDown={key}
       onChange={e => {onChange(e.target.value); setOpen(true); setActive(-1);}} />
-    {visible && <div className="course-menu">
-      <div role="listbox" aria-label="Course suggestions" id={list}>
-        {options.map(({code,title},i) => <div key={code} id={list+"-"+i} role="option"
-          aria-selected={active === i} onMouseDown={e => e.preventDefault()} onClick={() => select(options[i])}>
-          <strong>{code}</strong> {title}
-        </div>)}
-      </div>
-      {!options.length && <div role="status">
-        {failed ? <>Catalog unavailable. <button type="button" onClick={() => {input.current?.focus(); retry();}}>Retry</button></> :
-          !courses.length ? "Loading Howard courses…" : "No suggestions. Try a different code or title."}
-      </div>}
-    </div>}
+    {visible && <CourseMenu key={value} list={list} options={options} active={active}
+      selected={selected} select={select} failed={failed} loading={!failed && !courses.length}
+      retry={() => {input.current?.focus(); retry();}}/>}
   </div>;
 }
 

@@ -259,7 +259,7 @@ export default function TutorProfile() {
             {codes === null && legacy.length > 0 && <p>Earlier listing: {legacy.join(", ")}.
               Saving a catalog selection replaces this listing on your public profile.</p>}
             <CourseBox label="Add a course" adding value={draft} onChange={setDraft}
-              excluded={codes || []} disabled={saving || codes?.length >= 24}
+              selected={codes || []} disabled={saving || codes?.length >= 24}
               onPick={code => {setCodes(prev => [...(prev || []),code]); setDraft("");}}/>
             <small>Select up to 24 courses. Listing a course does not verify it.</small>
             <ul className="course-list">{codes?.map(code => <li key={code}>

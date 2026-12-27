@@ -6,7 +6,10 @@ function load() {
   if (!cached) {
     cached = api.get("/courses", {timeout: 65000}).then(({data}) => {
       if (!Array.isArray(data) || !data.length) throw Error();
-      return data.map(row => ({...row, terms: [row.title, ...row.aliases].map(clean)}));
+      return data.map(row => ({
+        ...row, id: row.code.toLowerCase().replace(" ", ""),
+        terms: [row.title, ...row.aliases].map(clean),
+      })).sort((a,b) => a.code.localeCompare(b.code,"en") || a.title.localeCompare(b.title,"en"));
     }).catch(error => { cached = undefined; throw error; });
   }
   return cached;
