@@ -71,7 +71,8 @@ else:
 # ---------------------------
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 openai_client: Optional[OpenAI] = None
-if OPENAI_API_KEY and os.getenv("ENABLE_TRANSCRIPT_ANALYSIS") == "true":
+if (OPENAI_API_KEY and os.getenv("ENABLE_TRANSCRIPT_ANALYSIS") == "true"
+        and os.getenv("REVIEW_MODE") != "true"):
     openai_client = OpenAI(api_key=OPENAI_API_KEY)
 else:
     print("Transcript analysis disabled")
@@ -198,14 +199,14 @@ def search_tutors(
         raise HTTPException(status_code=500, detail="Supabase not configured")
     
     try:
-        # Query tutor_profiles joined with profiles
-        query = supabase.table("tutor_profiles").select(
-            "id, bio, subjects, availability, transcript_verification_status, profiles(name)"
+        # Server-only projection includes confirmed, eligible tutors.
+        query = supabase.table("tutor_catalog").select(
+            "id, name, bio, subjects, availability, is_verified"
         )
         
         # Filter by verification status if requested
         if verified_only:
-            query = query.eq("transcript_verification_status", "verified")
+            query = query.eq("is_verified", True)
         
         response = query.execute()
         
@@ -235,11 +236,11 @@ def search_tutors(
             
             results.append({
                 "tutor_id": tp["id"],
-                "name": tp.get("profiles", {}).get("name", "Unknown"),
+                "name": tp.get("name", "Unknown"),
                 "bio": tp.get("bio", ""),
                 "subjects": subjects_list,
                 "availability": availability_list,
-                "is_verified": tp.get("transcript_verification_status") == "verified",
+                "is_verified": tp.get("is_verified") is True,
             })
         
         return results
@@ -253,18 +254,18 @@ def get_tutor(tutor_id: str):
         raise HTTPException(status_code=500, detail="Supabase not configured")
     
     try:
-        response = supabase.table("tutor_profiles").select(
-            "id, bio, subjects, availability, transcript_verification_status, profiles(name)"
+        response = supabase.table("tutor_catalog").select(
+            "id, name, bio, subjects, availability, is_verified"
         ).eq("id", tutor_id).single().execute()
         
         tp = response.data
         return {
             "tutor_id": tp["id"],
-            "name": tp.get("profiles", {}).get("name", "Unknown"),
+            "name": tp.get("name", "Unknown"),
             "bio": tp.get("bio", ""),
             "subjects": tp.get("subjects") or [],
             "availability": tp.get("availability") or [],
-            "is_verified": tp.get("transcript_verification_status") == "verified",
+            "is_verified": tp.get("is_verified") is True,
         }
     except Exception as e:
         raise HTTPException(status_code=404, detail="Tutor not found")
@@ -293,6 +294,8 @@ async def upload_transcript(
             detail="Only tutors can upload transcripts"
         )
     
+    if not openai_client:
+        raise HTTPException(503, "Transcript uploads are paused")
     # Validate file type
     content_type = file.content_type
     if content_type not in ALLOWED_TRANSCRIPT_TYPES:
@@ -338,6 +341,7 @@ async def upload_transcript(
             "transcript_verification_status": "pending",
             "transcript_verified_at": None,
             "transcript_verification_data": None,
+            "transcript_review_version": None,
         }).eq("id", user_id).execute()
         
         return {
@@ -542,6 +546,7 @@ IMPORTANT: Return ONLY valid JSON, no markdown or other formatting."""
             "transcript_verification_status": final_status,
             "transcript_verified_at": datetime.utcnow().isoformat() if final_status == "verified" else None,
             "transcript_verification_data": verification_data,
+            "transcript_review_version": 1,
         }).eq("id", user_id).eq("transcript_file_url", transcript_path).eq(
             "subjects", "{" + ",".join(json.dumps(x) for x in tutor_subjects) + "}"
         ).execute()
@@ -581,18 +586,22 @@ def get_transcript_status(
     
     try:
         response = supabase.table("tutor_profiles").select(
-            "transcript_file_url, transcript_verification_status, transcript_verified_at, transcript_verification_data"
+            "transcript_file_url, transcript_verification_status, transcript_verified_at, transcript_verification_data, transcript_review_version"
         ).eq("id", user_id).single().execute()
         
         if not response.data:
             raise HTTPException(status_code=404, detail="Tutor profile not found")
         
         data = response.data
+        current = data.get("transcript_review_version") == 1
         return {
+            "uploads_enabled": bool(openai_client),
             "has_transcript": bool(data.get("transcript_file_url")),
-            "status": data.get("transcript_verification_status"),
-            "verified_at": data.get("transcript_verified_at"),
-            "verification_data": data.get("transcript_verification_data"),
+            "status": data.get("transcript_verification_status") if current else (
+                "pending" if data.get("transcript_file_url") else None
+            ),
+            "verified_at": data.get("transcript_verified_at") if current else None,
+            "verification_data": data.get("transcript_verification_data") if current else None,
         }
     except HTTPException:
         raise
@@ -623,7 +632,7 @@ def create_help_request(
             detail="You need the student role to create help requests. Add it from your profile settings."
         )
     
-    if str(body.tutor_id) == student_id or not supabase.table("tutor_profiles").select(
+    if str(body.tutor_id) == student_id or not supabase.table("tutor_catalog").select(
         "id"
     ).eq("id", str(body.tutor_id)).execute().data:
         raise HTTPException(400, "Choose another tutor")

@@ -1,36 +1,99 @@
-const {PGlite}=require('@electric-sql/pglite')
-const assert=require('node:assert/strict')
-const read=path=>require('node:fs').readFileSync(path,'utf8')
-async function test(){
- const db=new PGlite()
- const owner='00000000-0000-4000-8000-000000000001'
- const other='00000000-0000-4000-8000-000000000002'
- await db.exec(`
- create role anon; create role authenticated; create role service_role bypassrls;
- create schema auth; create schema storage; create table storage.objects(id int);
- create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
- create function auth.uid() returns uuid language sql as $$select '${owner}'::uuid$$;
- create function auth.role() returns text language sql as $$select current_user::text$$;
- grant usage on schema auth to authenticated;
- ${read('supabase-schema.sql')}
- grant all on all tables in schema public to authenticated,anon;
- ${read('supabase/migrations/202609130001_phase0.sql')}
- insert into auth.users values ('${owner}','test@bison.howard.edu',now()),('${other}','two@bison.howard.edu',now());
- insert into profiles(id,name,role) values ('${owner}','One','tutor'),('${other}','Two','tutor');
- insert into tutor_profiles(id,transcript_verification_status) values ('${owner}','verified'),('${other}',null);
- set role authenticated;
- insert into tutor_profiles(id,bio,subjects,availability,scheduling_link)
- values ('${owner}','bio','{Test}','{}',null) on conflict(id) do update set id=excluded.id,bio=excluded.bio,subjects=excluded.subjects;
- `)
- assert.deepEqual((await db.query('select bio from tutor_profiles')).rows,[{bio:'bio'}])
- for(const sql of ['select transcript_file_url from tutor_profiles','select transcript_verification_data from tutor_profiles',
- "update tutor_profiles set transcript_verification_status='verified'","update help_requests set status='accepted'",'insert into help_requests default values']){
-   await assert.rejects(db.exec(sql),/permission denied/)
- }
- await db.exec('reset role')
- await assert.rejects(db.exec("insert into auth.users(email) values ('a@example.org')"),/Campus email/)
- assert.equal((await db.query("select id from tutor_profiles where transcript_verification_status='verified'")).rows.length,0)
- await db.close()
- console.log('Synthetic database checks passed')
+const { PGlite } = require('@electric-sql/pglite')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const read = path => fs.readFileSync(path, 'utf8')
+const owner = '00000000-0000-4000-8000-000000000001'
+const student = '00000000-0000-4000-8000-000000000002'
+const pending = '00000000-0000-4000-8000-000000000003'
+const external = '00000000-0000-4000-8000-000000000004'
+
+async function test() {
+  const db = new PGlite()
+  const rows = async sql => (await db.query(sql)).rows
+  const deny = sql => assert.rejects(db.exec(sql), /permission denied|row-level security/)
+  const snapshot = () => rows(`select (select jsonb_agg(p order by id) from profiles p) profiles,
+    (select jsonb_agg(to_jsonb(t)-'transcript_review_version' order by id) from tutor_profiles t) tutors,
+    (select jsonb_agg(h order by id) from help_requests h) requests,
+    (select jsonb_agg(o order by name) from storage.objects o) files`)
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth; create schema storage;
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+    create function auth.uid() returns uuid language sql as $$select current_setting('test.uid')::uuid$$;
+    create function auth.role() returns text language sql as $$select current_user::text$$;
+    grant usage on schema auth,storage to authenticated;
+    create table storage.objects(bucket_id text,name text);
+    create function storage.foldername(text) returns text[] language sql as $$select string_to_array($1,'/')$$;
+    alter table storage.objects enable row level security;
+    grant select,insert,update,delete on storage.objects to authenticated;
+    create policy "Users can view own transcripts" on storage.objects for select to authenticated
+      using(bucket_id='transcripts' and (storage.foldername(name))[1]=auth.uid()::text);
+    create policy "Tutors can upload own transcripts" on storage.objects for insert to authenticated with check(true);
+    create policy "Users can update own transcripts" on storage.objects for update to authenticated using(true);
+    ${read('supabase-schema.sql')}
+    grant all on all tables in schema public to authenticated,anon,service_role;
+    insert into auth.users values ('${owner}','test@BISON.HOWARD.EDU',now()),
+      ('${student}','two@bison.howard.edu',now()),('${pending}','new@bison.howard.edu',null),
+      ('${external}','old@example.org',now());
+    insert into profiles(id,name,role) values ('${owner}','One','tutor'),('${student}','Two','student'),
+      ('${pending}','Pending','tutor'),('${external}','Legacy','tutor');
+    insert into tutor_profiles(id,subjects,transcript_verification_status,transcript_verification_data,
+        transcript_file_url,transcript_verified_at,scheduling_link)
+      values ('${owner}','{Test}','verified','{"fixture":true}','${owner}/test.pdf',now(),'https://example.invalid');
+    insert into tutor_profiles(id) values ('${pending}'),('${external}'),('${student}');
+    insert into storage.objects values ('transcripts','${owner}/test.pdf'),('transcripts','${external}/other.pdf');
+    insert into help_requests(student_id,tutor_id,subject,status)
+      select '${student}','${owner}','Test',unnest(array['pending','accepted','declined','closed']);
+    set test.uid='${owner}';
+    set role authenticated;
+    select id,bio,subjects,availability,scheduling_link from tutor_profiles;
+    reset role;
+  `)
+  const before = await snapshot()
+  const migrations = fs.readdirSync('supabase/migrations').filter(n=>n.endsWith('.sql')).sort()
+  for (const name of migrations) {
+    await db.exec(read('supabase/migrations/'+name))
+    assert.deepEqual(await snapshot(), before, 'existing records changed during '+name)
+  }
+  await db.exec('set role anon')
+  for (const table of ['profiles','tutor_profiles','help_requests','tutor_catalog']) {
+    await deny('select * from '+table)
+    if (table !== 'tutor_catalog') await deny('truncate '+table)
+  }
+  await db.exec('set role authenticated')
+  assert.deepEqual(await rows("select id from tutor_profiles"),[{id:owner}])
+  assert.deepEqual(await rows("select name from storage.objects"),[{name:owner+'/test.pdf'}])
+  for (const sql of [
+    "select * from tutor_profiles", "select * from tutor_catalog", "select * from help_requests",
+    "update tutor_profiles set transcript_review_version=1",
+    "update tutor_profiles set transcript_verification_status='verified'",
+    "select transcript_file_url from tutor_profiles","select transcript_verification_data from tutor_profiles",
+    "update help_requests set status='accepted'","insert into help_requests default values",
+    "insert into storage.objects values ('transcripts','test.pdf')",
+  ]) await deny(sql)
+  const save = `insert into tutor_profiles(id,bio,subjects,availability,scheduling_link)
+    values ('${owner}','bio','{Test}','{}',null) on conflict(id)
+    do update set id=excluded.id,bio=excluded.bio,subjects=excluded.subjects`
+  await deny(save)
+  await db.exec(`set request.headers='{"x-client-info":"tutorlink-web/2"}'; ${save};`)
+  assert.deepEqual(await rows('select bio from tutor_profiles'),[{bio:'bio'}])
+  for (const uid of [pending, external]) {
+    await db.exec("set test.uid='"+uid+"'")
+    for(const table of ['profiles','tutor_profiles','storage.objects'])
+      assert.deepEqual(await rows('select 1 from '+table),[])
+  }
+  await db.exec(`set test.uid='${owner}'; set role service_role`)
+  assert.deepEqual(await rows("select id,is_verified from tutor_catalog"),[{id:owner,is_verified:false}])
+  await db.exec(`update tutor_profiles set transcript_review_version=1 where id='${owner}'`)
+  assert.deepEqual(await rows("select is_verified from tutor_catalog"),[{is_verified:true}])
+  await db.exec("set role authenticated; update tutor_profiles set subjects='{Other}'; reset role")
+  assert.deepEqual(await rows("select is_verified from tutor_catalog"),[{is_verified:false}])
+  assert.deepEqual(await rows("select transcript_verification_data from tutor_profiles where id='"+owner+"'"),
+                   [{transcript_verification_data:{fixture:true}}])
+  await assert.rejects(db.exec("insert into auth.users values (gen_random_uuid(),'a@example.org',null)"),/Campus email/)
+  await db.exec("insert into auth.users values (gen_random_uuid(),'a@bison.howard.edu',null)")
+  assert.deepEqual((await snapshot())[0].requests,before[0].requests)
+  await db.close()
+  console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }
-test().catch(e=>{console.error(e.message);process.exitCode=1})
+test().catch(e=>{console.error(e.message,e.stack?.split('\n').filter(s=>s.includes('tests/db')));process.exitCode=1})

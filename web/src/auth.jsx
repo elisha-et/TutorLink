@@ -230,7 +230,7 @@ export function AuthProvider({ children }) {
       }
 
       // Build updated roles array from existing data
-      const existingRolesArray = Array.isArray(existingProfile.roles) 
+      const existingRolesArray = Array.isArray(existingProfile.roles) && existingProfile.roles.length
         ? existingProfile.roles 
         : (existingProfile.role ? [existingProfile.role] : []);
       
@@ -465,7 +465,7 @@ export function AuthProvider({ children }) {
   }
 
   // Update password - called after user clicks reset link
-  async function updatePassword(newPassword) {
+  async function updatePassword(newPassword, recoveryId) {
     if (import.meta.env.VITE_REVIEW_MODE === "true") throw new Error("Use the supplied test accounts. Registration and password changes are disabled in this review.");
     if (!supabase) {
       throw new Error("Supabase client not initialized. Please check your configuration.");
@@ -478,7 +478,7 @@ export function AuthProvider({ children }) {
 
     // Check if we have an active session
     const { data: { session: currentSession } } = await supabase.auth.getSession();
-    if (!currentSession) {
+    if (!recoveryId || recoveryId !== currentSession?.user.id) {
       throw new Error("Auth session missing! Please click the reset link from your email again.");
     }
 

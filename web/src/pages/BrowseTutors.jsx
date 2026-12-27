@@ -83,7 +83,7 @@ export default function BrowseTutors() {
       <div className="page-header">
         <h1 className="page-title">Find a Tutor</h1>
         <p className="page-sub">
-          Browse verified tutors and find the perfect match for your learning needs.
+          Browse tutor profiles and find the perfect match for your learning needs.
         </p>
       </div>
 

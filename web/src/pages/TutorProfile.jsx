@@ -97,6 +97,8 @@ export default function TutorProfile() {
   const [addingRole, setAddingRole] = useState(false);
 
   // Transcript state
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [uploadsEnabled, setUploadsEnabled] = useState(false);
   const [transcriptStatus, setTranscriptStatus] = useState(null);
   const [transcriptData, setTranscriptData] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -124,9 +126,7 @@ export default function TutorProfile() {
           .eq("id", user.id)
           .maybeSingle();
 
-        if (profileError && profileError.code !== "PGRST116" && profileError.status !== 406) {
-          console.error("Error loading profile:", profileError);
-        }
+        if (profileError || !profile) throw new Error();
 
         // Set base profile fields from fetched data or fall back to user state
         setName(profile?.name || user.name || "");
@@ -139,10 +139,7 @@ export default function TutorProfile() {
           .eq("id", user.id)
           .maybeSingle();
 
-        if (tutorError && tutorError.code !== "PGRST116" && tutorError.status !== 406) {
-          // PGRST116 = no rows returned, which is ok for new tutors
-          console.error("Error loading tutor profile:", tutorError);
-        }
+        if (tutorError || !tutorProfile) throw new Error();
 
         if (tutorProfile) {
           setBio(tutorProfile.bio || "");
@@ -155,16 +152,14 @@ export default function TutorProfile() {
         // Load transcript status
         try {
           const status = await getTranscriptStatus();
+          setUploadsEnabled(status.uploads_enabled === true);
           setTranscriptStatus(status.status);
           setTranscriptData(status.verification_data);
         } catch (e) {
           // Transcript status not available - that's okay
         }
       } catch (err) {
-        console.error("Profile load error:", err);
-        // Fall back to user state if fetch fails
-        setName(user.name || "");
-        setPhone(user.phone || "");
+        setLoadFailed(true);
       } finally {
         setLoading(false);
       }
@@ -325,6 +320,12 @@ export default function TutorProfile() {
     );
   }
 
+  if (loadFailed) return (
+    <main role="alert">Could not load your profile. Editing is paused to protect your saved details.
+      <button onClick={() => window.location.reload()}>Reload</button>
+    </main>
+  );
+
   // If no user, show message (ProtectedRoute should handle redirect, but just in case)
   if (!user || !user.id) {
     return (
@@ -458,6 +459,8 @@ export default function TutorProfile() {
 
       {import.meta.env.VITE_REVIEW_MODE === "true" ? (
         <p role="note">Transcript uploads are disabled in this review.</p>
+      ) : !uploadsEnabled ? (
+        <p role="note">Transcript uploads and verification are paused.</p>
       ) : (
       <div className="form-card" style={{ marginTop: "24px" }}>
         <div style={{ marginBottom: "16px" }}>

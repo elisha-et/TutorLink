@@ -210,7 +210,7 @@ export default function Home() {
             <span className="landing-hero-accent">actually get it</span>
           </h1>
           <p className="landing-hero-subtitle">
-            Connect with verified student tutors who excelled in your exact courses. Real grades, real experience, real results.
+            Find Howard students who tutor your subjects and have time to help.
           </p>
           <div className="landing-hero-actions">
             <Link to="/browse" className="btn btn-primary">
@@ -268,8 +268,8 @@ export default function Home() {
             {[
               {
                 icon: "✓",
-                title: "Verified Tutors",
-                description: "Every tutor's qualifications are verified through academic transcripts. No guesswork."
+                title: "Tutor Profiles",
+                description: "Compare subjects, availability, and tutor bios before you request help."
               },
               {
                 icon: "⚡",
@@ -376,7 +376,7 @@ export default function Home() {
             <div className="footer-brand-content">
               <span className="footer-brand-name">TutorLink</span>
               <p className="footer-description">
-                Connecting students with verified peer tutors for better learning outcomes.
+                Connecting students with peer tutors for better learning outcomes.
         </p>
       </div>
           </div>

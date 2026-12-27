@@ -8,19 +8,13 @@ export const api = axios.create({ baseURL: BASE_URL });
 export function setToken(token) {
   if (token) {
     api.defaults.headers.common["Authorization"] = `Bearer ${token}`;
-    localStorage.setItem("token", token);
   } else {
     delete api.defaults.headers.common["Authorization"];
-    localStorage.removeItem("token");
   }
 }
 
-// Load token from storage on app boot
-export function initTokenFromStorage() {
-  const t = localStorage.getItem("token");
-  if (t) api.defaults.headers.common["Authorization"] = `Bearer ${t}`;
-  return t;
-}
+// Supabase owns session persistence. Remove the old redundant copy.
+localStorage.removeItem("token");
 
 // ---------------------------
 // Transcript API Functions

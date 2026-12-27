@@ -8,6 +8,7 @@ origin = "http://127.0.0.1:4173"
 tutor = {"tutor_id":"synthetic","name":"Test Tutor","subjects":["Python"],"availability":[]}
 queries = []
 callbacks = []
+updates = []
 account = {"id":"student","email":"test@bison.howard.edu","user_metadata":{}}
 
 
@@ -16,6 +17,7 @@ def serve(route):
     headers = {"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"*"}
     if route.request.method == "OPTIONS":
         headers["Access-Control-Allow-Headers"] = route.request.headers.get("access-control-request-headers","*")
+        headers["Access-Control-Allow-Methods"] = "GET,POST,PUT,DELETE"
         return route.fulfill(status=204, headers=headers)
     if url.netloc == "127.0.0.1:4173":
         file = Path("web/dist") / (url.path[1:] if url.path.startswith("/assets/") else "index.html")
@@ -32,7 +34,11 @@ def serve(route):
         data = dict(account, identities=[{"id":"student"}])
     elif url.path in ("/auth/v1/token", "/auth/v1/verify"):
         data = dict(access_token="synthetic",refresh_token="synthetic",expires_in=3600,token_type="bearer",user=account)
+    elif url.path == "/auth/v1/logout":
+        return route.fulfill(status=204, headers=headers)
     elif url.path == "/auth/v1/user":
+        if route.request.method == "PUT":
+            updates.append(True)
         data = account
     elif url.path == "/rest/v1/profiles":
         data = [dict(id="student",roles=["student"],active_role="student",name="Test")]
@@ -77,5 +83,18 @@ with sync_playwright() as pw:
     signup.goto(callbacks[0]+"&type=email&token_hash=synthetic")
     signup.wait_for_url(origin+"/student/request?tutor_id=synthetic")
     print("Synthetic signup and email callback passed")
+    page.goto(origin+"/reset-password")
+    page.get_by_text("Invalid or expired reset link.", exact=False).wait_for()
+    assert page.locator("input[type=password]").count() == 0
+    recovery = browser.new_page()
+    recovery.route("**/*", serve)
+    recovery.set_default_timeout(6000)
+    recovery.goto(origin+"/reset-password?type=recovery&token_hash=synthetic")
+    recovery.locator("input[type=password]").first.fill("Synthetic456!")
+    recovery.locator("input[type=password]").last.fill("Synthetic456!")
+    recovery.locator("button[type=submit]").click()
+    recovery.get_by_text("Password reset successfully!", exact=False).wait_for()
+    assert updates == [True]
+    print("Missing recovery link rejected and token hash recovery passed")
     browser.close()
     print("Home, detail, registration link, login return and popular chip passed")

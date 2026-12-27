@@ -70,3 +70,32 @@ def test_contact_gate(db):
     row["status"] = "accepted"
     db.auth.get_user.return_value.user.id = "other"
     assert client.get("/help-requests/1/contact").status_code == 403
+
+
+def test_unconfirmed_and_confusing_domains(db):
+    user = db.auth.get_user.return_value.user
+    user.email_confirmed_at = None
+    assert client.get("/me/roles").status_code == 403
+    user.email_confirmed_at = True
+    user.email = 'test@bison.howard.edu.example.org'
+    assert client.get("/me/roles").status_code == 403
+
+
+def test_paused_upload_and_legacy_status(db, monkeypatch):
+    monkeypatch.setattr(main, 'openai_client', None)
+    response = client.post('/tutors/transcript/upload', files={'file': ('synthetic.pdf', b'%PDF-', 'application/pdf')})
+    assert response.status_code == 503
+    db.storage.from_.assert_not_called()
+    db.table().select().eq().single().execute().data = {
+        'transcript_file_url':'synthetic', 'transcript_verification_status':'verified',
+        'transcript_verification_data':{'fixture': True},
+    }
+    data = client.get('/tutors/transcript/status').json()
+    assert not data['uploads_enabled'] and data['status'] == 'pending'
+    assert data['verification_data'] is None
+
+
+def test_concurrent_resolution(db):
+    db.table().select().eq().single().execute().data = dict(student_id='s',tutor_id='t',status='pending')
+    db.table().update().eq().eq().execute().data = []
+    assert client.patch('/help-requests/1', json={'status':'accepted'}).status_code == 409
