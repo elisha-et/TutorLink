@@ -135,7 +135,7 @@ export default function TutorProfile() {
         // Load tutor-specific profile
         const { data: tutorProfile, error: tutorError } = await supabase
           .from("tutor_profiles")
-          .select("*")
+          .select("id,bio,subjects,availability,scheduling_link")
           .eq("id", user.id)
           .maybeSingle();
 
@@ -456,7 +456,9 @@ export default function TutorProfile() {
         </form>
       </div>
 
-      {/* Transcript Verification Section */}
+      {import.meta.env.VITE_REVIEW_MODE === "true" ? (
+        <p role="note">Transcript uploads are disabled in this review.</p>
+      ) : (
       <div className="form-card" style={{ marginTop: "24px" }}>
         <div style={{ marginBottom: "16px" }}>
           <h3 style={{ margin: "0 0 8px", fontSize: "18px", fontWeight: 700, display: "flex", alignItems: "center", gap: "8px" }}>
@@ -470,8 +472,7 @@ export default function TutorProfile() {
             Transcript Verification
           </h3>
           <p style={{ margin: 0, fontSize: "14px", color: "var(--muted)", lineHeight: 1.5 }}>
-            Upload your university transcript to get verified. Verified tutors receive a badge 
-            and appear higher in search results. We use AI to verify your grades match your subjects.
+            When enabled, verification sends your image or first PDF page and listed subjects to OpenAI. Only exact course matches qualify for a badge. Do not upload unless you agree.
           </p>
         </div>
 
@@ -537,7 +538,7 @@ export default function TutorProfile() {
                         .slice(0, 5)
                         .map((course, i) => (
                           <li key={i}>
-                            {course.course_name} - Grade: {course.grade}
+                            {course.course_name}
                             {course.matches_subject && (
                               <span style={{ color: "#10b981", marginLeft: "8px" }}>
                                 (matches {course.matches_subject})
@@ -694,6 +695,8 @@ export default function TutorProfile() {
           </div>
         </div>
       </div>
+
+      )}
 
       {/* Role Management Section */}
       {!hasStudentRole && (

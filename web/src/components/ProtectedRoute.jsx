@@ -30,11 +30,8 @@ export default function ProtectedRoute({ children, needRole }) {
     const userRoles = user.roles || [];
     const hasRole = userRoles.includes(needRole) || user.role === needRole;
     
-    // If roles haven't loaded yet (empty array and no legacy role), allow access
-    // to let the page handle the loading state
-    const rolesNotLoaded = userRoles.length === 0 && !user.role;
-    
-    if (!rolesNotLoaded && !hasRole) {
+    if (!userRoles.length && !user.role) return <p role="status">Loading profile...</p>;
+    if (!hasRole) {
       // User doesn't have the required role - redirect to their appropriate profile
       // Use activeRole first, then first role in array, then legacy role
       const primaryRole = user.activeRole || userRoles[0] || user.role;

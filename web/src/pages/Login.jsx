@@ -1,3 +1,4 @@
+import { destination } from "../destination";
 import { useState, useEffect } from "react";
 import { useAuth } from "../auth";
 import { useLocation, useNavigate, Link } from "react-router-dom";
@@ -10,7 +11,7 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const nav = useNavigate();
   const loc = useLocation();
-  const from = loc.state?.from?.pathname || "/";
+  const from = destination(loc);
 
   // Redirect if already logged in (wait for role to be loaded)
   useEffect(() => {
@@ -128,7 +129,7 @@ export default function Login() {
         </form>
 
         <p className="auth-foot">
-          New here? <Link to="/register" className="link">Create an account</Link>
+          New here? <Link to={"/register?next=" + encodeURIComponent(from)} className="link">Create an account</Link>
         </p>
       </div>
     </div>

@@ -25,6 +25,11 @@ export default function App() {
 
   return (
     <>
+      {import.meta.env.VITE_REVIEW_MODE === "true" && (
+        <div role="note" style={{ background: "#153356", color: "white", textAlign: "center", padding: "10px 14px", fontSize: "14px" }}>
+          Phase 0 preview · Use supplied test accounts and fictional details only. No real files or personal data.
+        </div>
+      )}
       {isLandingPage ? <LandingNavBar /> : <NavBar />}
       <div style={{ maxWidth: pathname === "/" && !user ? "100%" : 900, margin: "0 auto", padding: pathname === "/" && !user ? 0 : 16 }}>
       <Routes>

@@ -203,7 +203,7 @@ export default function Home() {
       <section className="landing-hero-section">
         <div className="landing-hero-content">
           <div className="trust-badge">
-            <span>⭐</span> Trusted by 2,000+ students
+            <span>⭐</span> Peer tutoring at Howard
           </div>
           <h1 className="landing-hero-title">
             Learn from peers who{" "}
@@ -254,28 +254,6 @@ export default function Home() {
               {tag}
             </button>
           ))}
-        </div>
-      </section>
-
-      {/* Statistics Section */}
-      <section className="landing-stats-section">
-        <div className="stats-grid">
-          <div className="stat-item">
-            <div className="stat-number">500+</div>
-            <div className="stat-label">Verified Tutors</div>
-          </div>
-          <div className="stat-item">
-            <div className="stat-number">50+</div>
-            <div className="stat-label">Subjects</div>
-          </div>
-          <div className="stat-item">
-            <div className="stat-number">4.9</div>
-            <div className="stat-label">Avg. Rating</div>
-          </div>
-          <div className="stat-item">
-            <div className="stat-number">10k+</div>
-            <div className="stat-label">Sessions</div>
-          </div>
         </div>
       </section>
 

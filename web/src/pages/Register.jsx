@@ -1,3 +1,4 @@
+import { destination } from "../destination";
 import { useState, useEffect } from "react";
 import { useAuth } from "../auth";
 import { useNavigate, Link, useLocation } from "react-router-dom";
@@ -6,6 +7,7 @@ export default function Register() {
   const { registerUser, user, loading } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
+  const from = destination(loc);
   const initialRole = new URLSearchParams(loc.search).get("role");
 
   // ALL HOOKS MUST BE CALLED BEFORE ANY CONDITIONAL RETURNS
@@ -26,7 +28,7 @@ export default function Register() {
       const userRole = user.activeRole || user.role;
       if (userRole) {
         // Role is loaded, safe to redirect
-        nav("/", { replace: true });
+        nav(from, { replace: true });
         return;
       }
       
@@ -34,13 +36,13 @@ export default function Register() {
       // This ensures users aren't stuck if profile fails to load
       const timeoutId = setTimeout(() => {
         // Redirect anyway after 3 seconds - Home.jsx will handle loading state
-        nav("/", { replace: true });
+        nav(from, { replace: true });
       }, 3000);
       
       // Cleanup timeout if component unmounts or user updates
       return () => clearTimeout(timeoutId);
     }
-  }, [user, loading, nav]);
+  }, [user, loading, nav, from]);
 
   // Show loading while checking auth
   if (loading) {
@@ -99,9 +101,9 @@ export default function Register() {
 
     setIsLoading(true);
     try {
-      await registerUser({ name, email, password, roles: selectedRoles });
+      await registerUser({ name, email, password, roles: selectedRoles, next: from });
       // Redirect to email verification page
-      nav("/verify-email", { state: { email } });
+      nav("/verify-email?next=" + encodeURIComponent(from), { state: { email } });
     } catch (e) {
       console.error("Registration error:", e);
       // Show more specific error messages
@@ -265,7 +267,7 @@ export default function Register() {
         </form>
 
         <p className="auth-foot">
-          Already have an account? <Link to="/login" className="link">Log in</Link>
+          Already have an account? <Link to={"/login?next=" + encodeURIComponent(from)} className="link">Log in</Link>
         </p>
       </div>
     </div>
