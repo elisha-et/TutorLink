@@ -112,7 +112,7 @@ async function test() {
   await db.exec("update course_reviews set status='revoked' where course_code='MATH 156'")
   assert.deepEqual(await badges(),[{verified_codes:[]}])
   await db.exec('reset role')
-await db.exec(read('supabase/migrations/20261227200000_profile_photos.sql'))
+  await db.exec(read('supabase/migrations/20261227200000_profile_photos.sql'))
   for (const role of ['anon','authenticated']) {
     await db.exec('set role '+role)
     for(const table of ['profile_photos','directory_photos','request_photos'])

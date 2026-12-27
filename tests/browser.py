@@ -9,6 +9,7 @@ tutor = {"tutor_id":"synthetic","name":"Test Tutor","courses":[{"code":"MATH 156
 catalog_loads = []
 queries = []
 callbacks = []
+photo_reads = []
 updates = []
 account = {"id":"student","email":"test@bison.howard.edu","user_metadata":{}}
 
@@ -34,6 +35,11 @@ def serve(route):
         data = [tutor]
     elif url.path == "/tutors/synthetic":
         data = tutor
+    elif url.path == "/help-requests":
+        data = [dict(id=i, tutor_id="synthetic", tutor_name="Test Tutor", status="closed", subject="MATH 156") for i in range(8)]
+    elif url.path == "/photos/tutors/synthetic":
+        photo_reads.append(True)
+        return route.fulfill(status=503 if len(photo_reads)==1 else 204,headers=headers)
     elif url.path == "/auth/v1/signup":
         callbacks.append(parse_qs(url.query)["redirect_to"][0])
         data = dict(account, identities=[{"id":"student"}])
@@ -103,8 +109,8 @@ with sync_playwright() as pw:
     search.press("End")
     search.press("Enter")
     page.wait_for_url("**/browse?q=ZULU*")
-    page.get_by_text("Test Tutor",exact=True).first.wait_for()
     expect(page.locator("h2").first).to_contain_text("ZULU 190")
+    page.locator(".directory:not(.preview)").get_by_text("Test Tutor",exact=True).first.wait_for()
     assert queries[-1] == "ZULU 190"
     page.go_back()
     page.locator(".preview h3").first.wait_for()
@@ -127,6 +133,13 @@ with sync_playwright() as pw:
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
     expect(page).to_have_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
+    photo_reads.clear()
+    with page.expect_response(lambda r: r.url.endswith("/photos/tutors/synthetic") and r.status==204):
+        page.goto(origin+"/student/requests")
+    expect(page.locator(".request .avatar")).to_have_count(8)
+    expect(page.locator(".request .avatar").first).to_have_text("TT")
+    assert len(photo_reads)==2, photo_reads
+    print("Eight request cards shared one directory read and one transient retry")
     page.goto(origin+"/browse")
     page.get_by_role("button",name="Chemistry").click()
     page.get_by_text("Test Tutor",exact=True).first.wait_for()
@@ -189,6 +202,9 @@ with sync_playwright() as pw:
     field.fill("orgo")
     mobile.get_by_role("option").filter(has_text="CHEM 142").tap()
     expect(mobile).to_have_url(origin+"/browse?q=CHEM%20142")
+    expect(mobile.locator("h2").first).to_contain_text("CHEM 142")
+    expect(field).to_have_value("CHEM 142")
+    field.tap()
     field.fill("")
     popup.evaluate("el => el.scrollTop = el.scrollHeight")
     mobile.get_by_role("option",name="ZULU 190 Independent Study").tap()

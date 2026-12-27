@@ -2,6 +2,27 @@ import {useEffect, useRef, useState} from "react";
 import {Camera, Trash2} from "lucide-react";
 import {api} from "../api";
 
+// Multiple requests can refer to one tutor. Share only overlapping directory
+// reads, never a resolved image or an authenticated student/owner read.
+const pending = new Map();
+async function fetchPhoto(url, signal) {
+  const options = {responseType:"blob",signal};
+  try {
+    return await api.get(url,options);
+  } catch (error) {
+    if (![502,503,504].includes(error.response?.status)) throw error;
+    await new Promise(resolve=>setTimeout(resolve,500));
+    return api.get(url,options);
+  }
+}
+function loadPhoto(url,signal) {
+  if (!url.startsWith("/photos/tutors/")) return fetchPhoto(url,signal);
+  if (!pending.has(url)) {
+    pending.set(url,fetchPhoto(url).finally(()=>pending.delete(url)));
+  }
+  return pending.get(url);
+}
+
 export function Avatar({name, url, preview, onState, revision=0}) {
   const [src,setSrc]=useState("");
   useEffect(()=>{
@@ -9,7 +30,7 @@ export function Avatar({name, url, preview, onState, revision=0}) {
     if (!url) return;
     let active=true, object;
     const controller=new AbortController();
-    api.get(url,{responseType:"blob",signal:controller.signal}).then(({data,status})=>{
+    loadPhoto(url,controller.signal).then(({data,status})=>{
       if (!active) return;
       if (status===200 && data.type==="image/jpeg") {
         object=URL.createObjectURL(data);
@@ -55,7 +76,7 @@ export default function Photo({name,role}) {
       else await api.put(url,file,{headers:{"Content-Type":file.type,"X-Share-Photo":role}});
       clear();bump(v=>v+1);setState("loading");
       setMessage(remove?"Photo removed.":"Photo saved.");
-    } catch(e){setMessage(e.response?.data?.detail || "Could not update your photo. Try again.");}
+    } catch(e){const detail=e.response?.data?.detail;setMessage(typeof detail==="string"?detail: "Could not update your photo. Try again.");}
     finally{setBusy(false);}
   }
   return <section className="photo panel">

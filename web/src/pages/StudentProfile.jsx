@@ -152,7 +152,7 @@ export default function StudentProfile() {
               className="input" 
               value={email} 
               disabled 
-              style={{ background: "#f3f4f6", color: "var(--muted)" }}
+              style={{ background: "var(--chip)", color: "var(--muted)" }}
             />
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
               Email cannot be changed
