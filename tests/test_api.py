@@ -39,7 +39,7 @@ def test_auth(db):
 
 def test_private(db):
     db.table().select().eq().single().execute().data = dict(id="t", scheduling_link="private", transcript_verification_status="pending")
-    assert set(client.get("/tutors/t").json()) == {"tutor_id","name","bio","subjects","availability","is_verified"}
+    assert set(client.get("/tutors/t").json()) == {"tutor_id","name","bio","subjects","availability","is_verified","courses","legacy"}
     with pytest.raises(HTTPException):
         owned_extension("t", "other/00000000-0000-4000-8000-000000000001.pdf")
     with pytest.raises(HTTPException):
@@ -99,3 +99,55 @@ def test_concurrent_resolution(db):
     db.table().select().eq().single().execute().data = dict(student_id='s',tutor_id='t',status='pending')
     db.table().update().eq().eq().execute().data = []
     assert client.patch('/help-requests/1', json={'status':'accepted'}).status_code == 409
+
+
+def test_catalog():
+    from catalog import resolve
+    rows = client.get("/courses").json()
+    assert len(rows) == len({r["code"] for r in rows}) == 2549
+    assert len({r["department"] for r in rows}) == 158
+    assert all(set(r)=={"code","department","title","aliases"} for r in rows)
+    assert resolve("orgo") == {"CHEM 141","CHEM 142"}
+    assert resolve("calc") == {"MATH 156","MATH 157","MATH 158"}
+    for variant in ("math156","MATH-156","calc1","calc i","calculus 1"):
+        assert resolve(variant) == {"MATH 156"}
+    assert resolve("chem 3") == {"CHEM 003"}
+    assert resolve("PHYS-014") == {"PHYS 014"}
+    assert not resolve("MATH 1560")
+
+
+def test_exact_search(db):
+    row=dict(id="t", course_codes=["MATH 156","CHEM 141","UNKNOWN"], verified_codes=["MATH 156","MATH 157"])
+    query=db.table().select()
+    query.execute().data=query.contains().execute().data=[row]
+    def search(term, verified=False):
+        return client.get("/tutors/search",params=dict(course=term,verified_only=verified)).json()
+    assert not search("MATH 157") and not search("MATH 15")
+    assert not search("orgo",True) and not search("CHEM 141",True)
+    result=search("calc",True)[0]
+    assert [c["verified"] for c in result["courses"]]==[True,False]
+    assert not result["is_verified"]
+    query.execute().data=[dict(id="t",legacy=["Python","MATH 156"],is_verified=True)]
+    assert search("Python") and not search("Python",True)
+    assert not search("calc")
+
+
+def test_course_request(db,monkeypatch):
+    from uuid import uuid4
+    tutor=str(uuid4())
+    row=dict(id=tutor, course_codes=["CHEM 141"])
+    db.table().select().eq().execute().data=[row]
+    db.table().insert().execute().data=[dict(id="new")]
+    def submit(**kwargs):
+        return client.post("/help-requests",json=dict(tutor_id=tutor,**kwargs)).status_code
+    assert submit(course_code="CHEM 142")==400
+    assert submit(course_code="orgo")==400
+    assert submit(course_code="CHEM 141",verified=True)==200
+    payload=db.table().insert.call_args.args[0]
+    assert payload["subject"]=="CHEM 141 · Organic Chemistry I" and "verified" not in payload
+    row.update(course_codes=None,legacy=["Statistics"])
+    assert submit(subject="Statistics")==200
+    assert submit(course_code="CHEM 141")==400
+    monkeypatch.setattr(main,"get_user_roles",lambda _: ["tutor"])
+    assert submit(subject="Statistics")==403
+    assert TestClient(main.app).post("/help-requests",json=dict(tutor_id=tutor,course_code="CHEM 141")).status_code==401

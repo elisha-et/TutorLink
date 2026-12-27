@@ -1,35 +1,11 @@
+import {CourseList} from "../components/Courses";
 import { useState, useEffect } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, Link, useLocation } from "react-router-dom";
 import { getTutor } from "../api";
-
-// Verified badge component
-function VerifiedBadge() {
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: "4px",
-        padding: "4px 10px",
-        borderRadius: "20px",
-        fontSize: "12px",
-        fontWeight: 600,
-        background: "linear-gradient(135deg, #10b981 0%, #059669 100%)",
-        color: "white",
-        boxShadow: "0 2px 4px rgba(16, 185, 129, 0.3)",
-        marginLeft: "8px",
-      }}
-    >
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3">
-        <path d="M20 6L9 17l-5-5" />
-      </svg>
-      Verified Tutor
-    </span>
-  );
-}
 
 export default function TutorDetail() {
   const { tutor_id } = useParams();
+  const {search} = useLocation();
   const navigate = useNavigate();
   const [tutor, setTutor] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -59,7 +35,12 @@ export default function TutorDetail() {
   }, [tutor_id]);
 
   function handleRequestHelp() {
-    navigate(`/student/request?tutor_id=${tutor_id}`);
+    const params = new URLSearchParams(search);
+    const code = tutor.courses?.find(c => c.code.replace(" ","") ===
+      params.get("q")?.toUpperCase().replace(/[\s-]/g,""))?.code;
+    if (code) params.set("q",code);
+    params.set("tutor_id",tutor_id);
+    navigate("/student/request?"+params);
   }
 
   if (loading) {
@@ -108,7 +89,7 @@ export default function TutorDetail() {
           <p style={{ margin: "0 0 24px", color: "var(--muted)", fontSize: "15px" }}>
             {error || "The tutor profile you're looking for doesn't exist or has been removed."}
           </p>
-          <Link to="/browse" className="btn btn-primary">
+          <Link to={"/browse"+search} className="btn btn-primary">
             Browse Tutors
           </Link>
         </div>
@@ -121,7 +102,7 @@ export default function TutorDetail() {
       {/* Back Navigation */}
       <div style={{ marginBottom: "16px" }}>
         <Link
-          to="/browse"
+          to={"/browse"+search}
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -143,7 +124,7 @@ export default function TutorDetail() {
       <div className="page-header">
         <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
           <h1 className="page-title" style={{ margin: 0 }}>{tutor.name}</h1>
-          {tutor.is_verified && <VerifiedBadge />}
+
         </div>
         <p className="page-sub">
           View tutor profile and request help
@@ -164,31 +145,8 @@ export default function TutorDetail() {
           </div>
         )}
 
-        {/* Subjects Section */}
-        {tutor.subjects && tutor.subjects.length > 0 && (
-          <div style={{ marginBottom: "24px" }}>
-            <h3 style={{ margin: "0 0 12px", fontSize: "16px", fontWeight: 700 }}>
-              Subjects
-            </h3>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              {tutor.subjects.map((subject, i) => (
-                <span
-                  key={i}
-                  style={{
-                    padding: "6px 14px",
-                    borderRadius: "20px",
-                    fontSize: "14px",
-                    fontWeight: 500,
-                    background: "var(--accent-bg, rgba(37, 99, 235, 0.1))",
-                    color: "var(--accent)",
-                  }}
-                >
-                  {subject}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
+        <h3>Courses</h3>
+        <CourseList tutor={tutor}/>
 
         {/* Availability Section */}
         {tutor.availability && tutor.availability.length > 0 && (
@@ -235,6 +193,7 @@ export default function TutorDetail() {
           <button
             className="btn btn-primary btn-lg"
             onClick={handleRequestHelp}
+            disabled={!tutor.courses?.length && !tutor.legacy?.length}
             style={{
               display: "flex",
               alignItems: "center",

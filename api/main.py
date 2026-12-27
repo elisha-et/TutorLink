@@ -8,6 +8,8 @@
 # Note: Auth is handled by Supabase, not this API
 
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File
+from fastapi.responses import FileResponse
+from catalog import SOURCE, COURSES, canonical, matches, public_tutor
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
@@ -166,15 +168,10 @@ def user_has_role(user_id: str, required_role: str) -> bool:
 # ---------------------------
 # Schemas
 # ---------------------------
-class TutorProfileIn(BaseModel):
-    bio: str = ""
-    subjects: list[str] = []
-    availability: list[str] = []
-    scheduling_link: str = ""
-
 class HelpReqIn(BaseModel):
     tutor_id: uuid.UUID  # UUID of the tutor
-    subject: str
+    subject: str = ""  # legacy clients and unmapped listings
+    course_code: Optional[str] = None
     description: str = ""
     preferred_times: list[str] = []
 
@@ -184,95 +181,41 @@ class HelpReqUpdate(BaseModel):
 # ---------------------------
 # Tutor Profile Endpoints
 # ---------------------------
+@app.get("/courses")
+def catalog():
+    return FileResponse(SOURCE, media_type="application/json",
+                        headers={"Cache-Control": "public, max-age=3600"})
+
+
+FIELDS = "id,name,bio,availability,course_codes,legacy,verified_codes"
+
+
 @app.get("/tutors/search")
-def search_tutors(
-    subject: Optional[str] = None,
-    availability: Optional[str] = None,
-    verified_only: bool = Query(False, description="Only show verified tutors"),
-):
-    """
-    Search for tutors with non-strict (fuzzy) matching.
-    Filters by subject and/or availability using partial matching.
-    Returns public tutor profile information.
-    """
-    if not supabase:
-        raise HTTPException(status_code=500, detail="Supabase not configured")
-    
+def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
+                  availability: Optional[str] = None, verified_only: bool = False):
+    term = (course or subject or "").strip()
+    when = (availability or "").strip().lower()
     try:
-        # Server-only projection includes confirmed, eligible tutors.
-        query = supabase.table("tutor_catalog").select(
-            "id, name, bio, subjects, availability, is_verified"
-        )
-        
-        # Filter by verification status if requested
-        if verified_only:
-            query = query.eq("is_verified", True)
-        
-        response = query.execute()
-        
-        results = []
-        subject_lower = subject.lower().strip() if subject else None
-        availability_lower = availability.lower().strip() if availability else None
-        
-        for tp in response.data:
-            subjects_list = tp.get("subjects") or []
-            availability_list = tp.get("availability") or []
-            
-            # Non-strict subject matching: check if search term appears anywhere in any subject
-            if subject_lower:
-                subject_matches = any(
-                    subject_lower in s.lower() for s in subjects_list
-                )
-                if not subject_matches:
-                    continue
-            
-            # Non-strict availability matching: check if search term appears anywhere in any availability entry
-            if availability_lower:
-                availability_matches = any(
-                    availability_lower in av.lower() for av in availability_list
-                )
-                if not availability_matches:
-                    continue
-            
-            results.append({
-                "tutor_id": tp["id"],
-                "name": tp.get("name", "Unknown"),
-                "bio": tp.get("bio", ""),
-                "subjects": subjects_list,
-                "availability": availability_list,
-                "is_verified": tp.get("is_verified") is True,
-            })
-        
-        return results
-    except Exception as e:
-        raise HTTPException(status_code=500, detail="Operation failed. Please retry.")
+        query = supabase.table("course_tutors").select(FIELDS)
+        if canonical(term):
+            query = query.contains("course_codes", [canonical(term)])
+        rows = query.execute().data
+        return [t for t in map(public_tutor, rows)
+                if matches(t, term, verified_only)
+                and (not when or any(when in slot.lower() for slot in t["availability"] if slot))]
+    except Exception:
+        raise HTTPException(503, "Tutor search unavailable. Please retry.")
+
 
 @app.get("/tutors/{tutor_id}")
 def get_tutor(tutor_id: str):
-    """Get a specific tutor's public profile including verification status."""
-    if not supabase:
-        raise HTTPException(status_code=500, detail="Supabase not configured")
-    
     try:
-        response = supabase.table("tutor_catalog").select(
-            "id, name, bio, subjects, availability, is_verified"
-        ).eq("id", tutor_id).single().execute()
-        
-        tp = response.data
-        return {
-            "tutor_id": tp["id"],
-            "name": tp.get("name", "Unknown"),
-            "bio": tp.get("bio", ""),
-            "subjects": tp.get("subjects") or [],
-            "availability": tp.get("availability") or [],
-            "is_verified": tp.get("is_verified") is True,
-        }
-    except Exception as e:
-        raise HTTPException(status_code=404, detail="Tutor not found")
+        row = supabase.table("course_tutors").select(FIELDS).eq("id", tutor_id).single().execute().data
+        return public_tutor(row)
+    except Exception:
+        raise HTTPException(404, "Tutor not found")
 
-# ---------------------------
-# Transcript Upload & Verification Endpoints
-# ---------------------------
+
 @app.post("/tutors/transcript/upload")
 async def upload_transcript(
     file: UploadFile = File(...),
@@ -632,16 +575,27 @@ def create_help_request(
             detail="You need the student role to create help requests. Add it from your profile settings."
         )
     
-    if str(body.tutor_id) == student_id or not supabase.table("tutor_catalog").select(
-        "id"
-    ).eq("id", str(body.tutor_id)).execute().data:
+    rows = supabase.table("course_tutors").select(FIELDS).eq("id", str(body.tutor_id)).execute().data
+    if str(body.tutor_id) == student_id or not rows:
         raise HTTPException(400, "Choose another tutor")
+    tutor = public_tutor(rows[0])
+    code = None
+    if rows[0].get("course_codes") is not None:
+        code = canonical(body.course_code or body.subject)
+        if not code or code not in tutor["subjects"]:
+            raise HTTPException(400, "Select a course offered by this tutor")
+        label = code + " · " + COURSES[code]["title"]
+    else:
+        label = body.subject.strip()
+        if body.course_code is not None or not label or label not in tutor["legacy"]:
+            raise HTTPException(400, "Select an existing listing from this tutor")
     # Create the help request
     try:
         response = supabase.table("help_requests").insert({
             "student_id": student_id,
             "tutor_id": str(body.tutor_id),
-            "subject": body.subject,
+            "subject": label,
+            "course_code": code,
             "description": body.description,
             "preferred_times": body.preferred_times,
             "status": "pending",
@@ -703,6 +657,7 @@ def list_help_requests(
             item = {
                 "id": hr["id"],
                 "subject": hr["subject"],
+                "course_code": hr.get("course_code"),
                 "description": hr.get("description", ""),
                 "status": hr["status"],
                 "preferred_times": hr.get("preferred_times") or [],

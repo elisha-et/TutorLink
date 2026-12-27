@@ -1,3 +1,4 @@
+import {CatalogSource, CourseBox} from "../components/Courses";
 // src/pages/Home.jsx
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
@@ -118,7 +119,7 @@ export default function Home() {
                   👤 My Profile
                 </h3>
                 <p style={{ margin: 0, color: "var(--muted)", fontSize: "14px" }}>
-                  Update your bio, subjects, and availability
+                  Update your bio, courses, and availability
                 </p>
               </Link>
             </>
@@ -142,7 +143,7 @@ export default function Home() {
                   🔍 Find a Tutor
                 </h3>
                 <p style={{ margin: 0, color: "var(--muted)", fontSize: "14px" }}>
-                  Browse available tutors by subject
+                  Browse available tutors by course
                 </p>
               </Link>
 
@@ -210,7 +211,7 @@ export default function Home() {
             <span className="landing-hero-accent">actually get it</span>
           </h1>
           <p className="landing-hero-subtitle">
-            Find Howard students who tutor your subjects and have time to help.
+            Find Howard students who tutor your courses and have time to help.
           </p>
           <div className="landing-hero-actions">
             <Link to="/browse" className="btn btn-primary">
@@ -223,7 +224,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Subject Search Section */}
+      {/* Course Search Section */}
       <section className="landing-search-section">
         <form onSubmit={handleSearch} className="subject-search-form">
           <div className="search-input-wrapper">
@@ -231,18 +232,15 @@ export default function Home() {
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.35-4.35" />
             </svg>
-            <input
-              type="text"
-              className="subject-search-input"
-              placeholder="Search for a subject or course..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
+            <CourseBox home value={searchQuery} onChange={setSearchQuery}
+              onPick={code => nav("/browse?q="+encodeURIComponent(code))}/>
+            <button className="btn btn-primary" type="submit">Find</button>
           </div>
+          <CatalogSource/>
         </form>
         <div className="popular-tags">
           <span className="popular-label">Popular:</span>
-          {["Calculus", "Chemistry", "Economics", "Python"].map((tag) => (
+          {["Calculus", "Chemistry", "Economics", "Orgo"].map((tag) => (
             <button
               key={tag}
               className="tag-btn"
@@ -269,7 +267,7 @@ export default function Home() {
               {
                 icon: "✓",
                 title: "Tutor Profiles",
-                description: "Compare subjects, availability, and tutor bios before you request help."
+                description: "Compare courses, availability, and tutor bios before you request help."
               },
               {
                 icon: "⚡",
@@ -319,7 +317,7 @@ export default function Home() {
               {
                 number: "01",
                 title: "Search & Discover",
-                description: "Browse tutors by subject, course, or availability. Filter by ratings and reviews."
+                description: "Browse tutors by course or availability. Check verification for each course."
               },
               {
                 number: "02",

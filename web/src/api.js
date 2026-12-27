@@ -16,56 +16,9 @@ export function setToken(token) {
 // Supabase owns session persistence. Remove the old redundant copy.
 localStorage.removeItem("token");
 
-// ---------------------------
-// Transcript API Functions
-// ---------------------------
-
-/**
- * Upload a transcript file for verification
- * @param {File} file - The transcript file (PDF, PNG, or JPG)
- * @returns {Promise<{success: boolean, message: string, file_path: string, status: string}>}
- */
-export async function uploadTranscript(file) {
-  const formData = new FormData();
-  formData.append("file", file);
-  
-  const response = await api.post("/tutors/transcript/upload", formData, {
-    headers: {
-      "Content-Type": "multipart/form-data",
-    },
-  });
-  return response.data;
-}
-
-/**
- * Trigger AI verification of the uploaded transcript
- * @returns {Promise<{success: boolean, status: string, verification_data: object}>}
- */
-export async function verifyTranscript() {
-  const response = await api.post("/tutors/transcript/verify");
-  return response.data;
-}
-
-/**
- * Get the current transcript verification status
- * @returns {Promise<{has_transcript: boolean, status: string, verified_at: string, verification_data: object}>}
- */
-export async function getTranscriptStatus() {
-  const response = await api.get("/tutors/transcript/status");
-  return response.data;
-}
-
-/**
- * Search for tutors with optional filters
- * @param {object} options - Search options
- * @param {string} options.subject - Filter by subject (non-strict/fuzzy matching)
- * @param {string} options.availability - Filter by availability (non-strict/fuzzy matching)
- * @param {boolean} options.verifiedOnly - Only show verified tutors
- * @returns {Promise<Array>}
- */
-export async function searchTutors({ subject, availability, verifiedOnly = false } = {}) {
+export async function searchTutors({ course, availability, verifiedOnly = false } = {}) {
   const params = new URLSearchParams();
-  if (subject) params.append("subject", subject);
+  if (course) params.append("course", course);
   if (availability) params.append("availability", availability);
   if (verifiedOnly) params.append("verified_only", "true");
   
