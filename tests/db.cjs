@@ -12,8 +12,8 @@ async function test() {
   const rows = async sql => (await db.query(sql)).rows
   const deny = sql => assert.rejects(db.exec(sql), /permission denied|row-level security/)
   const snapshot = () => rows(`select (select jsonb_agg(p order by id) from profiles p) profiles,
-    (select jsonb_agg(to_jsonb(t)-'transcript_review_version' order by id) from tutor_profiles t) tutors,
-    (select jsonb_agg(h order by id) from help_requests h) requests,
+    (select jsonb_agg(to_jsonb(t)-'transcript_review_version'-'course_codes' order by id) from tutor_profiles t) tutors,
+    (select jsonb_agg(to_jsonb(h)-'course_code' order by id) from help_requests h) requests,
     (select jsonb_agg(o order by name) from storage.objects o) files`)
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
@@ -55,7 +55,10 @@ async function test() {
     await db.exec(read('supabase/migrations/'+name))
     assert.deepEqual(await snapshot(), before, 'existing records changed during '+name)
   }
+  await db.exec(read('supabase/migrations/20261227190000_course_matches.sql'))
   await db.exec('set role anon')
+  await deny('select * from course_reviews')
+  await deny('select * from course_tutors')
   for (const table of ['profiles','tutor_profiles','help_requests','tutor_catalog']) {
     await deny('select * from '+table)
     if (table !== 'tutor_catalog') await deny('truncate '+table)
@@ -93,6 +96,21 @@ async function test() {
   await assert.rejects(db.exec("insert into auth.users values (gen_random_uuid(),'a@example.org',null)"),/Campus email/)
   await db.exec("insert into auth.users values (gen_random_uuid(),'a@bison.howard.edu',null)")
   assert.deepEqual((await snapshot())[0].requests,before[0].requests)
+  await db.exec("set role authenticated")
+  await deny("select * from course_reviews")
+  await deny("select * from course_tutors")
+  await deny("insert into course_reviews default values")
+  await deny("update course_reviews set status='verified'")
+  await db.exec("update tutor_profiles set course_codes='{MATH 156,MATH 157}'")
+  await db.exec("set role service_role")
+  const badges = () => rows("select verified_codes from course_tutors")
+  assert.deepEqual(await badges(),[{verified_codes:[]}])
+  await db.exec(`insert into course_reviews values
+    ('${owner}','MATH 156','verified',now()), ('${owner}','MATH 157','pending',null),
+    ('${owner}','CHEM 003','verified',now())`)
+  assert.deepEqual(await badges(),[{verified_codes:['MATH 156']}])
+  await db.exec("update course_reviews set status='revoked' where course_code='MATH 156'")
+  assert.deepEqual(await badges(),[{verified_codes:[]}])
   await db.close()
   console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }

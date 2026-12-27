@@ -5,7 +5,7 @@ from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
 
 origin = "http://127.0.0.1:4173"
-tutor = {"tutor_id":"synthetic","name":"Test Tutor","subjects":["Python"],"availability":[]}
+tutor = {"tutor_id":"synthetic","name":"Test Tutor","courses":[{"code":"MATH 156","title":"Calculus I","verified":False}],"legacy":[],"availability":[]}
 queries = []
 callbacks = []
 updates = []
@@ -24,8 +24,11 @@ def serve(route):
         return route.fulfill(path=file)
     if url.hostname != "127.0.0.1":
         return route.abort()
-    if url.path == "/tutors/search":
-        queries.append(parse_qs(url.query)["subject"][0])
+    if url.path == "/courses":
+        import json
+        data = json.loads(Path("api/courses.json").read_text())
+    elif url.path == "/tutors/search":
+        queries.append(parse_qs(url.query).get("course",[""])[0])
         data = [tutor]
     elif url.path == "/tutors/synthetic":
         data = tutor
@@ -54,18 +57,20 @@ with sync_playwright() as pw:
     page.route("**/*", serve)
     page.goto(origin)
     search = page.locator(".subject-search-input")
-    search.fill("Python")
+    search.fill("calc")
+    page.get_by_role("option").first.wait_for()
+    search.press("ArrowDown")
     search.press("Enter")
     page.get_by_text("Test Tutor",exact=True).first.click()
-    assert queries[-1] == "Python"
+    assert queries[-1] == "MATH 156"
     page.get_by_text("Request Help from Test Tutor").click()
     page.get_by_text("Create an account",exact=True).click()
-    assert parse_qs(urlparse(page.url).query)["next"] == ["/student/request?tutor_id=synthetic"]
+    assert parse_qs(urlparse(page.url).query)["next"] == ["/student/request?q=MATH+156&tutor_id=synthetic"]
     page.locator(".auth-card a[href^='/login']").first.click()
     page.locator("input[type=email]").fill(account["email"])
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
-    page.wait_for_url(origin+"/student/request?tutor_id=synthetic")
+    page.wait_for_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
     page.goto(origin+"/browse")
     page.get_by_role("button",name="Chemistry").click()
     page.get_by_text("Test Tutor",exact=True).first.wait_for()
