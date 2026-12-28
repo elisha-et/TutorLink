@@ -235,3 +235,47 @@ def test_photo_interrupted_read(db):
     read.side_effect = ValueError()
     assert client.get(path).status_code == 503
     assert read.call_count == 1
+
+
+@pytest.mark.parametrize("fmt,mime", [("JPEG", "image/jpeg"), ("PNG", "image/png")])
+def test_still_photo_metadata_and_orientation(db, fmt, mime):
+    import base64
+    from io import BytesIO
+    from PIL import Image, ImageCms
+    original = Image.new("RGB", (160, 100), "blue")
+    original.paste("red", (0, 0, 80, 100))
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[270] = "fixture-only"
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    src = BytesIO()
+    original.save(src, fmt, exif=exif, icc_profile=profile, progressive=True)
+    headers = {"content-type":mime, "x-share-photo":"tutor"}
+    assert client.put("/me/photo/tutor", content=src.getvalue(), headers=headers).status_code == 204
+    stored = base64.b64decode(db.table().upsert.call_args.args[0]["jpeg"])
+    with Image.open(BytesIO(stored)) as result:
+        assert result.format == "JPEG" and result.size == (320,320)
+        assert not result.getexif() and "icc_profile" not in result.info
+        assert result.getpixel((160,60))[0] > 235
+        assert result.getpixel((160,260))[2] > 235
+
+
+def test_photo_boundaries_and_animated_png(db):
+    from io import BytesIO
+    from PIL import Image
+    headers = {"content-type":"image/jpeg", "x-share-photo":"student"}
+    for size, expected in [((64,64),204), ((63,64),422), ((6000,64),204), ((6001,64),422),
+                           ((4000,4000),204), ((4001,4000),422)]:
+        buf = BytesIO()
+        Image.new("RGB",size,"teal").save(buf,"JPEG")
+        assert client.put("/me/photo/student",content=buf.getvalue(),headers=headers).status_code == expected
+    db.reset_mock()
+    buf = BytesIO()
+    Image.new("RGB",(100,100),"red").save(buf,"PNG",save_all=True,
+        append_images=[Image.new("RGB",(100,100),"blue")],duration=500)
+    headers["content-type"] = "image/png"
+    assert client.put("/me/photo/student",content=buf.getvalue(),headers=headers).status_code == 422
+    headers["content-type"] = "image/jpeg"
+    for bad in [photo_bytes("JPEG")[:-2],photo_bytes("PNG")]:
+        assert client.put("/me/photo/student",content=bad,headers=headers).status_code == 422
+    db.table().upsert.assert_not_called()
