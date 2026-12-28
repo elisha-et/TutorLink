@@ -33,6 +33,11 @@ def serve(route):
     elif url.path == "/tutors/search":
         queries.append(parse_qs(url.query).get("course",[""])[0])
         data = [tutor]
+    elif url.path == "/slots/synthetic":
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        day = datetime.now(ZoneInfo("America/New_York")).replace(hour=10, minute=0, second=0, microsecond=0)
+        data = [(day + timedelta(days=n)).isoformat() for n in (1, 35)]
     elif url.path == "/tutors/synthetic":
         data = tutor
     elif url.path == "/help-requests":
@@ -306,6 +311,20 @@ with sync_playwright() as pw:
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
     expect(page).to_have_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
+    send = page.get_by_role("button",name="Request this time")
+    expect(send).to_be_disabled()
+    first = page.get_by_role("button",name="10:00 AM",exact=True)
+    first.press("Enter")
+    expect(send).to_be_enabled()
+    page.get_by_role("button",name="Next month").press("Enter")
+    expect(send).to_be_disabled()
+    if not first.count():
+        page.get_by_role("button",name="Next month").press("Enter")
+    first.press("Enter")
+    expect(send).to_be_enabled()
+    page.get_by_role("button",name="60 min").press("Enter")
+    expect(send).to_be_disabled()
+    print("Keyboard calendar navigation and clearing stale selections passed")
     check_photo_upload(page)
     photo_reads.clear()
     with page.expect_response(lambda r: r.url.endswith("/photos/tutors/synthetic") and r.status==204):

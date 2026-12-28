@@ -1,6 +1,7 @@
 export const zone="America/New_York";
+const easternDay=new Intl.DateTimeFormat("sv-SE",{timeZone:zone});
 export function dateKey(value=new Date()){
-  return new Date(value).toLocaleDateString("sv-SE",{timeZone:zone});
+  return easternDay.format(new Date(value));
 }
 export function addDay(key,n){
   const d=new Date(key+"T12:00:00Z");
