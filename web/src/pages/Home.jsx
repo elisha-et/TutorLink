@@ -14,7 +14,7 @@ const steps=[
 const features=[
   [BookOpen,"Howard courses","Look up the exact class on your syllabus, from MATH 156 to CHEM 141."],
   [UserRound,"Tutor profiles","Read a tutor’s introduction, see the courses they offer and check when they’re available."],
-  [FileText,"Help requests","Suggest times when you ask for help and follow each request from your dashboard."],
+  [FileText,"Help requests","Select a time when you ask for help and follow each request from your dashboard."],
   [ContactRound,"Contact after acceptance","Phone numbers and scheduling links stay private until a tutor accepts a request."]
 ];
 
@@ -43,7 +43,7 @@ export default function Home(){
       <p className="greeting">Welcome back{firstName&&<>, <em>{firstName}</em></>}.</p>
       <div className={tutor?"desk":"student-desk"}>
         <Requests role={role} compact key={role+user.id}/>
-        {tutor&&<TutorSetup key={user.id} user={user}/>}
+        {tutor&&<div><Link className="btn" to="/tutor/availability">Edit availability</Link><TutorSetup key={user.id} user={user}/></div>}
       </div>
     </div>;
   }

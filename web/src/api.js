@@ -16,10 +16,14 @@ export function setToken(token) {
 // Supabase owns session persistence. Remove the old redundant copy.
 localStorage.removeItem("token");
 
-export async function searchTutors({ course, availability, verifiedOnly = false } = {}) {
+export async function searchTutors({ course, day, at, minutes, verifiedOnly = false } = {}) {
   const params = new URLSearchParams();
   if (course) params.append("course", course);
-  if (availability) params.append("availability", availability);
+  if(day){
+    params.set("day",day);
+    if(at!=="")params.set("at",at);
+    params.set("minutes",minutes);
+  }
   if (verifiedOnly) params.append("verified_only", "true");
   
   const query = params.toString() ? `?${params.toString()}` : "";

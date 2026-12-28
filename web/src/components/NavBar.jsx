@@ -26,6 +26,7 @@ export default function NavBar(){
       <Link className="brand" to="/" onClick={()=>setOpen(false)}>TutorLink</Link>
       <nav aria-label="Main" id="site-menu" className={open?"open":""} onClick={()=>setOpen(false)}>
         {role&&<NavLink end to="/">Dashboard</NavLink>}
+        {role==="tutor"&&<NavLink to="/tutor/availability">Availability</NavLink>}
         {role!=="tutor"&&<NavLink to="/browse">Find a Tutor</NavLink>}
         {role?<><NavLink to={`/${role}/requests`}>My requests</NavLink><NavLink to={`/${role}/profile`}>My profile</NavLink>
           {user.roles?.includes(other)&&<button onClick={()=>change(false)}>Switch to {other}</button>}</>:

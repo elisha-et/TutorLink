@@ -1,3 +1,4 @@
+import {clock,dateKey,addDay,steps,sessionTime} from "../dates";
 import {useEffect, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
 import {Search, ArrowRight, ArrowUpRight, X} from "lucide-react";
@@ -13,7 +14,11 @@ function Discovery() {
   const {search,key}=useLocation();
   const params=new URLSearchParams(search);
   const term=params.get("q")||"";
-  const when=params.get("when")||"";
+  const when=params.get("day")||"";
+  const at=params.get("at")??"";
+  const minutes=params.get("minutes")==="60"?60:30;
+  const [time,setTime]=useState(at);
+  const [length,setLength]=useState(minutes);
   const only=params.get("verified")==="1";
   const {courses}=useCatalog();
   const title=courses.find(c=>c.code===term)?.title;
@@ -26,28 +31,43 @@ function Discovery() {
   useEffect(()=>{
     if(loading)return;
     let live=true;
-    setCourse(term);setAvailability(when);setVerified(only);setState("loading");
-    searchTutors({course:term,availability:when,verifiedOnly:only})
+    setCourse(term);setAvailability(when);setTime(at);setLength(minutes);setVerified(only);setState("loading");
+    searchTutors({course:term,day:when,at,minutes,verifiedOnly:only})
       .then(data=>{if(live){setResults(data);setState("ready");}})
       .catch(()=>{if(live)setState("error");});
     return ()=>{live=false;};
-  },[key,term,when,only,attempt,loading,user?.id]);
+  },[key,term,when,at,minutes,only,attempt,loading,user?.id]);
   const visible=results.filter(t=>t.tutor_id!==user?.id);
   function submit(code){
     const next=new URLSearchParams();
     if(code.trim())next.set("q",code.trim());
-    if(availability.trim())next.set("when",availability.trim());
+    if(availability){
+      next.set("day",availability);
+      next.set("minutes",length);
+      if(time!=="")next.set("at",time);
+    }
     if(verified)next.set("verified","1");
     navigate("/browse?"+next);
   }
   if(loading)return <p role="status">Loading…</p>;
   return <section className="directory" aria-label="Tutor directory">
-      <form className="filters" onSubmit={e=>{e.preventDefault();submit(course);}}>
+      <form className="filters calendar-search" onSubmit={e=>{e.preventDefault();submit(course);}}>
         <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={submit}/>
           {course&&<button type="button" aria-label="Clear course" onClick={()=>submit("")}><X/></button>}</div>
-        <input className="input" aria-label="Availability" placeholder="Day or time" value={availability} onChange={e=>setAvailability(e.target.value)}/>
         <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Verified only</label>
         <button className="btn btn-primary">Find tutors</button>
+        <div className="when">
+          <label>Date · Eastern<input className="input" type="date" min={dateKey()} max={addDay(dateKey(),60)}
+            value={availability} onChange={e=>setAvailability(e.target.value)}/></label>
+          <label>Start time<select className="input" disabled={!availability} value={time} onChange={e=>setTime(e.target.value)}>
+            <option value="">Any time</option>
+            {steps.map(v=><option key={v} value={v}>{clock(v)}</option>)}
+          </select></label>
+          <label>Length<select className="input" disabled={!availability} value={length} onChange={e=>setLength(+e.target.value)}>
+            <option value={30}>30 min</option><option value={60}>60 min</option>
+          </select></label>
+          {availability&&<button type="button" className="link" onClick={()=>{setAvailability("");setTime("");setLength(30);params.delete("day");params.delete("minutes");params.delete("at");navigate("/browse?"+params);}}>Clear date</button>}
+        </div>
       </form><CatalogSource/>
       <div className="examples"><strong>Suggested courses</strong>{["Calculus","Chemistry","Economics","Orgo"].map(q=>
         <button key={q} onClick={()=>submit(q)}>{q}</button>)}</div>
@@ -58,7 +78,7 @@ function Discovery() {
         {state==="error"&&<p>Tutors couldn’t load. <button className="link" onClick={()=>retry(n=>n+1)}>Try again</button></p>}
         {state==="ready"&&!visible.length&&<div className="empty">
           <h3>No tutors found{only?" with this verification":""}.</h3>
-          <p>{only?"Try removing the verified filter.":"Try another course or check Howard’s academic support options."}</p>
+          <p>{when?"Try another day, time or duration.":only?"Try removing the verified filter.":"Try another course or check Howard’s academic support options."}</p>
           <div className="actions"><Link className="link" to="/browse">Browse all tutors <ArrowRight/></Link>
             <a className="link" href="https://ous.howard.edu/academic-resources/ace-learning-support-services" target="_blank" rel="noreferrer">ACE tutoring <ArrowUpRight/></a></div>
         </div>}
@@ -66,8 +86,8 @@ function Discovery() {
       {state==="ready"&&<div className="cards">{visible.map(t=>
         <Link key={t.tutor_id} className="profile-card" to={"/tutors/"+t.tutor_id+search}>
           <Avatar name={t.name} url={"/photos/tutors/"+t.tutor_id}/>
-          <div className="identity"><h3>{t.name}</h3><p>{t.bio||t.availability?.join(" · ")}</p>
-            <span className="link">View profile <ArrowRight/></span></div>
+          <div className="identity"><h3>{t.name}</h3><p>{t.bio}</p>
+            {t.first_slot&&<p className="session-date">{sessionTime({start:t.first_slot,minutes})}</p>}<span className="link">View profile <ArrowRight/></span></div>
           <div className="card-courses">
             <CourseList tutor={{...t,courses:[...(t.courses||[])].sort((a,b)=>Number(b.code===term)-Number(a.code===term)).slice(0,3)}}/>
             {t.courses?.length>3&&<small>+ {t.courses.length-3} more courses</small>}

@@ -19,7 +19,6 @@ export default function TutorProfile() {
   const [codes, setCodes] = useState(null);
   const [legacy, setLegacy] = useState([]);
   const [draft, setDraft] = useState("");
-  const [availability, setAvailability] = useState("");
   const [schedulingLink, setSchedulingLink] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -67,7 +66,6 @@ export default function TutorProfile() {
           setBio(tutorProfile.bio || "");
           setCodes(tutorProfile.course_codes);
           setLegacy(tutorProfile.subjects || []);
-          setAvailability((tutorProfile.availability || []).join(", "));
           setSchedulingLink(tutorProfile.scheduling_link || "");
         }
 
@@ -108,10 +106,7 @@ export default function TutorProfile() {
 
       if (profileError) throw profileError;
 
-      const availabilityArray = availability
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+
 
       // Upsert tutor profile (insert if not exists, update if exists)
       const { error: tutorError } = await supabase
@@ -120,7 +115,6 @@ export default function TutorProfile() {
           id: user.id,
           bio: bio.trim(),
           course_codes: codes,
-          availability: availabilityArray,
           scheduling_link: schedulingLink.trim() || null,
         });
 
@@ -274,19 +268,7 @@ export default function TutorProfile() {
             </li>)}</ul>
           </div>
 
-          <label className="label">
-            <span>Availability</span>
-            <input
-              className="input"
-              placeholder="e.g., Mon 3–5 pm, Wed 6–8 pm, Weekends"
-              value={availability}
-              onChange={(e) => setAvailability(e.target.value)}
-              disabled={saving}
-            />
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              When are you generally available for tutoring?
-            </span>
-          </label>
+          <a className="link" href="/tutor/availability">Edit weekly hours and exceptions</a>
 
           {msg && <div className="notice success">{msg}</div>}
           {err && <div className="notice error">{err}</div>}

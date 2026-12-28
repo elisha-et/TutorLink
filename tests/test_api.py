@@ -140,13 +140,14 @@ def test_course_request(db,monkeypatch):
     tutor=str(uuid4())
     row=dict(id=tutor, course_codes=["CHEM 141"])
     db.table().select().eq().execute().data=[row]
-    db.table().insert().execute().data=[dict(id="new")]
+    db.rpc.return_value.execute.return_value.data=dict(id="new", status="pending")
+    assert client.post("/help-requests",json=dict(tutor_id=tutor,course_code="CHEM 141")).status_code==400
     def submit(**kwargs):
-        return client.post("/help-requests",json=dict(tutor_id=tutor,**kwargs)).status_code
+        return client.post("/help-requests",json=dict(tutor_id=tutor,start="2027-01-01T14:00:00Z",**kwargs)).status_code
     assert submit(course_code="CHEM 142")==400
     assert submit(course_code="orgo")==400
     assert submit(course_code="CHEM 141",verified=True)==200
-    payload=db.table().insert.call_args.args[0]
+    payload=db.rpc.call_args.args[1]["payload"]
     assert payload["subject"]=="CHEM 141 · Organic Chemistry I" and "verified" not in payload
     row.update(course_codes=None,legacy=["Statistics"])
     assert submit(subject="Statistics")==200
@@ -325,3 +326,43 @@ def test_dual_role_cannot_request_self(db):
     assert TestClient(main.app).get("/tutors/"+uid).status_code==200
     assert client.post("/help-requests",json={"tutor_id":uid,"course_code":"MATH 156"}).status_code==400
     db.table().insert.assert_not_called()
+
+
+def test_schedule_validation(db,monkeypatch):
+    from datetime import timedelta
+    from scheduling import today
+    hours=dict(week=[[[600,660],[660,720]]] + [[]]*6, revision=0, dates={})
+    assert client.put("/availability",json=hours).json()["week"][0]==[[600,720]]
+    for spans in ([[600,660],[630,720]], [[600,600]], [[-30,30]], [[620,720]], [[1380,1470]]):
+        assert client.put("/availability",json={**hours,"week":[spans]+[[]]*6}).status_code==422
+    past=str(today()-timedelta(days=1))
+    assert client.put("/availability",json={**hours,"dates":{past:[]}}).status_code==422
+    assert client.get("/tutors/search?day="+past).status_code==400
+    assert TestClient(main.app).get("/availability").status_code==401
+    monkeypatch.setattr(main,"get_user_roles",lambda _: ["student"])
+    assert client.put("/availability",json=hours).status_code==403
+
+
+def test_scheduled_request_privacy(db):
+    from datetime import datetime,timedelta,timezone
+    key="00000000-0000-4000-8000-000000000001"
+    path="/sessions/"+key
+    body=dict(op="approve",revision=1)
+    assert TestClient(main.app).post(path,json=body).status_code==401
+    assert TestClient(main.app).get(path+"/calendar").status_code==401
+    row=dict(student_id="s",tutor_id="other",status="pending",booking=dict(
+        start=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat(),minutes=60,revision=1))
+    db.table().select().eq().limit().execute().data=[row]
+    assert client.get(path+"/calendar").status_code==404
+    assert client.post(path,json=body).status_code==404
+    row["tutor_id"]="t"
+    assert client.get(path+"/calendar").status_code==409
+    assert client.post(path,json=dict(op="propose",revision=1,start="2027-01-01T12:00",minutes=60)).status_code==422
+    db.table().select().eq().single().execute().data=row
+    assert client.patch("/help-requests/"+key,json={"status":"accepted"}).status_code==409
+    row["status"]="accepted"
+    response=client.get(path+"/calendar")
+    assert response.status_code==200 and "DTSTART:" in response.text and "DTEND:" in response.text
+    assert "BEGIN:VEVENT\r\n" in response.text and "no-store" in response.headers["cache-control"]
+    row["status"]="closed"
+    assert client.get(path+"/calendar").status_code==409

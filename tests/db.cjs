@@ -13,7 +13,7 @@ async function test() {
   const deny = sql => assert.rejects(db.exec(sql), /permission denied|row-level security/)
   const snapshot = () => rows(`select (select jsonb_agg(p order by id) from profiles p) profiles,
     (select jsonb_agg(to_jsonb(t)-'transcript_review_version'-'course_codes' order by id) from tutor_profiles t) tutors,
-    (select jsonb_agg(to_jsonb(h)-'course_code' order by id) from help_requests h) requests,
+    (select jsonb_agg(to_jsonb(h)-'course_code'-'booking' order by id) from help_requests h) requests,
     (select jsonb_agg(o order by name) from storage.objects o) files`)
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
@@ -167,6 +167,45 @@ async function test() {
   await db.exec("delete from profile_photos")
   assert.deepEqual(await rows("select * from request_photos"),[])
   assert.deepEqual(await rows("select * from directory_photos"),[])
+  await db.exec("set role authenticated")
+  await deny('select * from busy_periods')
+  await deny('select * from tutor_hours')
+  await deny("select session_action(null,'cancel','{}')")
+  await db.exec("reset role; set role service_role")
+  const day = "(now() at time zone 'America/New_York')::date+2"
+  const hours = {week:Array(7).fill([[600,720],[780,900]]),dates:{}}
+  const saveHours = async (version, schedule) => (await rows(`select save_hours('${owner}',${version},'${JSON.stringify(schedule)}') ok`))[0].ok
+  assert.equal(await saveHours(0,hours),true)
+  assert.equal(await saveHours(0,hours),false)
+  const slots = async () => (await rows(`select find_times(array['${owner}'::uuid],${day},1,60) times`))[0].times[owner] || []
+  const times = await slots()
+  assert.equal(times.length,6)
+  const act = async (actor, op, payload) => (await rows(`select session_action('${actor}','${op}','${JSON.stringify(payload)}') r`))[0].r
+  const request = {tutor_id:owner,subject:"Math",description:"",start:times[0],minutes:60}
+  assert.equal(await act(owner,"request",request),"forbidden")
+  const a = await act(student,"request",request)
+  const b = await act(external,"request",{...request,start:times[1]})
+  assert.equal((await slots()).length,6)
+  const key = {id:a.id,revision:1}
+  assert.equal(await act(student,"accept",key),"forbidden")
+  assert.equal(await act(external,"cancel",key),"forbidden")
+  await assert.rejects(db.exec(`update help_requests set status='accepted' where id='${a.id}'`),/Reload/)
+  assert.equal((await act(owner,"accept",key)).status,"accepted")
+  assert.equal(await act(owner,"accept",key),"stale")
+  assert.equal(await act(owner,"accept",{id:b.id,revision:1}),"unavailable")
+  assert.equal((await slots()).length,4)
+  const proposed = await act(owner,"propose",{...key,revision:2,start:times[4],minutes:30})
+  assert.equal(proposed.booking.start,times[0])
+  assert.equal(await act(owner,"approve",{...key,revision:3}),"forbidden")
+  assert.equal((await act(student,"approve",{...key,revision:3})).booking.start,times[4])
+  const date = (await rows(`select (${day})::text d`))[0].d
+  assert(await saveHours(1,{...hours,dates:{[date]:[]}}))
+  assert.deepEqual(await slots(),[])
+  assert.equal((await rows("select * from busy_periods")).length,2)
+  assert.equal(await act(owner,"accept",{id:b.id,revision:1}),"unavailable")
+  assert.equal((await act(student,"cancel",{...key,revision:4})).status,"closed")
+  assert.deepEqual(await rows("select * from busy_periods"),[])
+  console.log("Booking grants, competing requests, approval, rescheduling, exceptions and cancellation passed")
   await db.close()
   console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }

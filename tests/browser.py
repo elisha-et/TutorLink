@@ -369,7 +369,7 @@ with sync_playwright() as pw:
     mobile = browser.new_page(viewport={"width":375,"height":740},is_mobile=True,has_touch=True)
     mobile.route("**/*", serve)
     mobile.goto(origin)
-    field = mobile.get_by_role("combobox")
+    field = mobile.get_by_role("combobox",name="Howard course")
     field.tap()
     popup = mobile.get_by_role("listbox")
     expect(mobile.get_by_role("option").first).to_have_attribute("aria-setsize","2549")
