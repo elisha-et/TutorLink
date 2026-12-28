@@ -9,6 +9,7 @@ tutor = {"tutor_id":"synthetic","name":"Test Tutor","courses":[{"code":"MATH 156
 catalog_loads = []
 queries = []
 callbacks = []
+photo_reads = []
 updates = []
 account = {"id":"student","email":"test@bison.howard.edu","user_metadata":{}}
 
@@ -34,6 +35,11 @@ def serve(route):
         data = [tutor]
     elif url.path == "/tutors/synthetic":
         data = tutor
+    elif url.path == "/help-requests":
+        data = [dict(id=i, tutor_id="synthetic", tutor_name="Test Tutor", status="closed", subject="MATH 156") for i in range(8)]
+    elif url.path == "/photos/tutors/synthetic":
+        photo_reads.append(True)
+        return route.fulfill(status=503 if len(photo_reads)==1 else 204,headers=headers)
     elif url.path == "/auth/v1/signup":
         callbacks.append(parse_qs(url.query)["redirect_to"][0])
         data = dict(account, identities=[{"id":"student"}])
@@ -58,7 +64,19 @@ with sync_playwright() as pw:
     page.set_default_timeout(4500)
     page.route("**/*", serve)
     page.goto(origin)
+    expect(page.locator("html")).to_have_attribute("data-theme","light")
+    page.get_by_role("button",name="Use dark mode").click()
+    page.reload()
+    expect(page.locator("html")).to_have_attribute("data-theme","dark")
+    page.get_by_role("button",name="Use light mode").click()
+    page.wait_for_load_state("networkidle")
+    catalog_loads.clear()
+    page.reload()
     search = page.locator(".subject-search-input")
+    assert len(queries)==0
+    page.locator("nav").get_by_text("How it Works").click()
+    expect(page.locator("#how")).to_be_in_viewport()
+    page.locator(".brand").first.click()
     search.click()
     menu = page.get_by_role("listbox")
     options = page.get_by_role("option")
@@ -95,13 +113,18 @@ with sync_playwright() as pw:
     search.press("End")
     search.press("Enter")
     page.wait_for_url("**/browse?q=ZULU*")
-    page.get_by_text("Test Tutor",exact=True).first.wait_for()
+    expect(page.locator("h2").first).to_contain_text("ZULU 190")
+    page.locator(".directory").get_by_text("Test Tutor",exact=True).first.wait_for()
     assert queries[-1] == "ZULU 190"
+    expect(page.get_by_text("Suggested courses")).to_be_visible()
     page.go_back()
+    page.locator(".hero").wait_for()
     search.fill("calc")
     page.get_by_role("option").first.wait_for()
     search.press("ArrowDown")
     search.press("Enter")
+    page.wait_for_url("**/browse?q=MATH*")
+    expect(page.locator("h2").first).to_contain_text("MATH 156")
     page.get_by_text("Test Tutor",exact=True).first.click()
     assert queries[-1] == "MATH 156"
     assert len(catalog_loads)==1
@@ -110,13 +133,32 @@ with sync_playwright() as pw:
     page.get_by_text("Create an account",exact=True).click()
     assert parse_qs(urlparse(page.url).query)["next"] == ["/student/request?q=MATH+156&tutor_id=synthetic"]
     page.locator(".auth-card a[href^='/login']").first.click()
+    page.get_by_role("heading",name="Log in").wait_for()
     page.locator("input[type=email]").fill(account["email"])
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
     expect(page).to_have_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
-    page.goto(origin+"/browse")
+    photo_reads.clear()
+    with page.expect_response(lambda r: r.url.endswith("/photos/tutors/synthetic") and r.status==204):
+        page.goto(origin+"/student/requests")
+    expect(page.locator(".request .avatar")).to_have_count(8)
+    expect(page.locator(".request .avatar").first).to_have_text("TT")
+    assert len(photo_reads)==2, photo_reads
+    print("Eight request cards shared one directory read and one transient retry")
+    page.locator("nav").get_by_text("Dashboard").click()
+    expect(page.get_by_role("heading",name="Student Dashboard")).to_be_visible()
+    expect(page.locator("nav [aria-current=page]")).to_have_text("Dashboard")
+    expect(page.locator(".request-group h3").first).to_contain_text("Closed")
+    assert page.locator(".dashboard a[href='/browse']").count()==0
+    page.route("**/help-requests?*",lambda r:serve(r) if r.request.method=="OPTIONS" else r.fulfill(json=[],headers={"Access-Control-Allow-Origin":"*"}))
+    page.reload()
+    page.locator(".dashboard").get_by_text("Find a Tutor").click()
+    page.wait_for_url(origin+"/browse")
+    print("Student dashboard, active navigation and first-use action passed")
     page.get_by_role("button",name="Chemistry").click()
     page.get_by_text("Test Tutor",exact=True).first.wait_for()
+    expect(page.locator("h2").first).to_contain_text("Chemistry")
+    page.wait_for_load_state("networkidle")
     assert queries[-1] == "Chemistry"
     signup = browser.new_page()
     signup.route("**/*", serve)
@@ -174,6 +216,9 @@ with sync_playwright() as pw:
     field.fill("orgo")
     mobile.get_by_role("option").filter(has_text="CHEM 142").tap()
     expect(mobile).to_have_url(origin+"/browse?q=CHEM%20142")
+    expect(mobile.locator("h2").first).to_contain_text("CHEM 142")
+    expect(field).to_have_value("CHEM 142")
+    field.tap()
     field.fill("")
     popup.evaluate("el => el.scrollTop = el.scrollHeight")
     mobile.get_by_role("option",name="ZULU 190 Independent Study").tap()

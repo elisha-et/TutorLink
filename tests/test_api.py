@@ -151,3 +151,87 @@ def test_course_request(db,monkeypatch):
     monkeypatch.setattr(main,"get_user_roles",lambda _: ["tutor"])
     assert submit(subject="Statistics")==403
     assert TestClient(main.app).post("/help-requests",json=dict(tutor_id=tutor,course_code="CHEM 141")).status_code==401
+
+
+def photo_bytes(fmt="PNG",side=100):
+    from io import BytesIO
+    from PIL import Image
+    stream=BytesIO()
+    meta = Image.Exif()
+    meta[270]="hidden"
+    Image.new("RGB",(side,side),"red").save(stream,format=fmt,exif=meta)
+    return stream.getvalue()
+
+
+def test_photo_consent_and_identity(db):
+    import base64
+    from PIL import Image
+    import io
+    path="/me/photo/student?owner_id=other"
+    headers={"content-type":"image/png","x-share-photo":"student"}
+    data=photo_bytes()
+    assert TestClient(main.app).put(path,content=data,headers=headers).status_code==401
+    assert client.put(path,content=data).status_code==400
+    assert client.put("/me/photo/tutor",content=data,headers=headers).status_code==400
+    assert client.put(path,content=data,headers=headers).status_code==204
+    row=db.table().upsert.call_args.args[0]
+    assert (row["owner_id"],row["audience"])==("t","student")
+    result=base64.b64decode(row["jpeg"])
+    assert b"hidden" not in result and Image.open(io.BytesIO(result)).size==(320,320)
+    assert client.delete(path).status_code==204
+    db.table().delete().eq.assert_called_with("owner_id","t")
+    db.table().delete().eq().eq.assert_called_with("audience","student")
+
+
+def test_invalid_photo(db,monkeypatch):
+    headers={"content-type":"image/png","x-share-photo":"tutor"}
+    for data,status in [(b"bad",422),(photo_bytes("JPEG"),422),(photo_bytes(side=16),422),(b"x"*(main.MAX_BYTES+1),413)]:
+        assert client.put("/me/photo/tutor",content=data,headers=headers).status_code==status
+    db.table().upsert.assert_not_called()
+    monkeypatch.setattr(main,"get_user_roles",lambda _: ["student"])
+    assert client.delete("/me/photo/tutor").status_code==403
+    assert client.get("/help-requests/00000000-0000-4000-8000-000000000001/photo").status_code==403
+
+
+def test_photo_reads(db):
+    from uuid import uuid4
+    key=str(uuid4())
+    assert TestClient(main.app).get(f"/help-requests/{key}/photo").status_code==401
+    rows=db.table().select().eq().eq().limit().execute()
+    rows.data=[]
+    assert client.get(f"/help-requests/{key}/photo").status_code==204
+    db.table.assert_called_with("request_photos")
+    db.table().select().eq.assert_called_with("request_id",key)
+    db.table().select().eq().eq.assert_called_with("tutor_id","t")
+    rows.data=[{"jpeg":"YQ=="}]
+    assert "no-store" in client.get(f"/help-requests/{key}/photo").headers["cache-control"]
+    db.table().select().eq().limit().execute().data=[]
+    assert client.get("/photos/tutors/"+key).status_code==204
+    db.table.assert_called_with("directory_photos")
+
+
+@pytest.mark.parametrize("role,peer", [("student","tutor"), ("tutor","student")])
+def test_request_names_batched(db,role,peer):
+    rows = db.table().select().eq().order().execute()
+    rows.data = [dict(id=i, subject="MATH 156", student_id="s", tutor_id="t",
+                      status="pending", created_at="now") for i in range(8)]
+    key = peer[0]
+    db.table().select().in_().execute().data = [dict(id=key,name="Peer")]
+    db.reset_mock()
+    resp = client.get("/help-requests?as_role="+role)
+    assert resp.status_code == 200 and len(resp.json()) == 8
+    db.table().select().eq.assert_called_once_with(role+"_id","t")
+    db.table().select().in_.assert_called_once_with("id",[key])
+    assert all(row[peer+"_name"]=="Peer" and role+"_id" not in row for row in resp.json())
+
+
+def test_photo_interrupted_read(db):
+    read = db.table().select().eq().eq().limit().execute
+    read.side_effect = [main.httpx.ReadError("interrupted"), MagicMock(data=[])]
+    path = "/help-requests/00000000-0000-4000-8000-000000000001/photo"
+    assert client.get(path).status_code == 204
+    assert read.call_count == 2
+    read.reset_mock()
+    read.side_effect = ValueError()
+    assert client.get(path).status_code == 503
+    assert read.call_count == 1

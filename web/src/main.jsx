@@ -4,6 +4,8 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App";
 import { AuthProvider } from "./auth";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import "@fontsource-variable/dm-sans/index.css";
+import "@fontsource/instrument-serif/latin-400-italic.css";
 import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(

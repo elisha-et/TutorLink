@@ -84,7 +84,7 @@ export default function Login() {
     <div className="auth-shell">
       <div className="auth-card">
         <h1 className="auth-title">Log in</h1>
-        <p className="auth-sub">Welcome back! Enter your details to continue.</p>
+        <p className="auth-sub">Use your Howard email to continue.</p>
 
         <form onSubmit={onSubmit} className="form-grid">
           <label className="label">

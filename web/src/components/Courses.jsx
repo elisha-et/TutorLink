@@ -28,6 +28,17 @@ function suggestions(rows, value) {
 function CourseMenu({list, options, active, selected, select, failed, retry, loading}) {
   const viewport = useRef(null);
   const count = options.length;
+  // Keep the bottom options reachable when a tall hero places the field low on screen.
+  useLayoutEffect(() => {
+    const menu = viewport.current.parentElement;
+    const observer = new ResizeObserver(() => {
+      if (menu.getBoundingClientRect().bottom > window.innerHeight) {
+        menu.scrollIntoView({block:"nearest"});
+      }
+    });
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, []);
   // Keep aria-activedescendant mounted even when the user scrolls past it.
   const rangeExtractor = useCallback(range => {
     const indices = defaultRangeExtractor(range);
@@ -121,7 +132,7 @@ export function CourseBox({value, onChange, onPick, label="Howard course", selec
     <input ref={input} className={home ? "subject-search-input" : "input"}
       role="combobox" aria-label={label} aria-autocomplete="list" autoComplete="off"
       aria-expanded={visible} aria-controls={visible ? list : undefined} aria-activedescendant={current}
-      placeholder="Try MATH 156, calc or orgo" value={value} disabled={disabled}
+      placeholder={home?"Search by course name or code":"Try MATH 156, calc or orgo"} value={value} disabled={disabled}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)} onKeyDown={key}
       onChange={e => {onChange(e.target.value); setOpen(true); setActive(-1);}} />
     {visible && <CourseMenu key={value} list={list} options={options} active={active}
@@ -132,8 +143,8 @@ export function CourseBox({value, onChange, onPick, label="Howard course", selec
 
 export function CatalogSource() {
   return <small className="catalog-source">
-    Courses from the <a href="https://ous.howard.edu/media/2301" target="_blank" rel="noopener noreferrer">
-      Howard University 2025–26 Undergraduate Catalog</a>. Semester offerings may vary.
+    <a href="https://ous.howard.edu/media/2301" target="_blank" rel="noopener noreferrer">
+      Howard University 2025–26 Undergraduate Catalog</a> (2,549 courses)
   </small>;
 }
 

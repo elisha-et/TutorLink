@@ -3,16 +3,16 @@ import { createContext, useContext, useState, useEffect } from "react";
 const ThemeContext = createContext();
 
 export function ThemeProvider({ children }) {
-  // Default to dark mode
+  // Only persist deliberate choices
   const [theme, setTheme] = useState(() => {
-    const saved = localStorage.getItem("theme");
-    return saved || "dark";
+    const saved = localStorage.getItem("tutorlink-theme");
+    return saved === "dark" ? "dark" : "light";
   });
 
   useEffect(() => {
     // Apply theme to root element
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("theme", theme);
+    localStorage.setItem("tutorlink-theme", theme);
   }, [theme]);
 
   const toggleTheme = () => {

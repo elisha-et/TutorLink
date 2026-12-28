@@ -93,25 +93,7 @@ export default function HelpRequest() {
         </p>
       </div>
 
-      {/* Success Message */}
-      {createdId && (
-        <div className="form-card" style={{ marginBottom: "24px", background: "rgba(16, 185, 129, 0.1)", border: "1px solid rgba(16, 185, 129, 0.3)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#10b981" strokeWidth="2">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-              <polyline points="22 4 12 14.01 9 11.01" />
-            </svg>
-            <div>
-              <p style={{ margin: 0, fontWeight: 600, color: "#10b981" }}>
-                Help request created successfully!
-              </p>
-              <p style={{ margin: "4px 0 0", fontSize: "14px", color: "var(--muted)" }}>
-                Request ID: {createdId}. Redirecting to your requests...
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
+      {createdId && <div className="notice success" role="status">Help request created successfully!</div>}
 
       <form onSubmit={onSubmit} className="form-card">
         <div className="course-controls">
@@ -166,7 +148,7 @@ export default function HelpRequest() {
           <button
             type="submit"
             className="btn btn-primary btn-lg"
-            disabled={submitting || !selectedTutor || !course}
+            disabled={!!createdId || submitting || !selectedTutor || !course}
             style={{ flex: 1 }}
           >
             {submitting ? "Sending Request..." : "Send Help Request"}
