@@ -206,6 +206,22 @@ async function test() {
   assert.equal((await act(student,"cancel",{...key,revision:4})).status,"closed")
   assert.deepEqual(await rows("select * from busy_periods"),[])
   console.log("Booking grants, competing requests, approval, rescheduling, exceptions and cancellation passed")
+  // Freeze just the clock used to bound the test calendar on both US transition days.
+  const source=read('supabase/migrations/20261228162810_scheduling.sql')
+  const periods=source.slice(source.indexOf('create or replace function public.open_periods'),source.indexOf('create or replace function public.find_times'))
+  for(const [when,missing] of [['2027-03-14','02'],['2027-11-07','01']]){
+    await db.exec("reset role")
+    const clock="timestamptz '"+when+" 00:00:00+00'"
+    await db.exec(periods.replaceAll("clock_timestamp()",clock).replaceAll("now()",clock))
+    const shifted={week:Array(7).fill([[0,240],[540,630]]),dates:{}}
+    await db.exec(`update tutor_hours set hours='${JSON.stringify(shifted)}' where tutor='${owner}'`)
+    const dates=await rows(`select to_char(slot at time zone 'America/New_York','HH24:MI') local_time,
+      to_char(slot at time zone 'UTC','HH24:MI') utc_time from open_periods('${owner}','${when}',1,30)`)
+    assert(!dates.some(d=>d.local_time.startsWith(missing)))
+    assert.equal(dates.find(d=>d.local_time==='09:00').utc_time,missing==='02'?'13:00':'14:00')
+    assert.equal(new Set(dates.map(d=>d.local_time)).size,dates.length)
+  }
+  console.log("Eastern spring and fall transitions passed")
   await db.close()
   console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }

@@ -125,7 +125,7 @@ export default function HelpRequest() {
             </span>
           </label>
 
-          {selectedTutor&&<SlotPicker key={tutorId+":"+attempt} tutor={tutorId} choice={choice} choose={choose}
+          {selectedTutor&&!createdId&&<SlotPicker key={tutorId+":"+attempt} tutor={tutorId} choice={choice} choose={choose}
             initialDay={searchParams.get("day")||""} preferred={searchParams.get("at")??""} duration={+searchParams.get("minutes")}/>}
         </div>
 

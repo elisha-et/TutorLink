@@ -4,7 +4,7 @@ import {ArrowLeft,ArrowRight} from "lucide-react";
 import {Avatar} from "../components/Photo";
 import {CourseList} from "../components/Courses";
 import {useAuth} from "../auth";
-import {sessionTime} from "../dates";
+import {clock,timeName,sessionTime} from "../dates";
 import {api,getTutor} from "../api";
 
 export default function TutorDetail(){
@@ -22,15 +22,16 @@ export default function TutorDetail(){
     return ()=>{live=false;};
   },[tutor_id,loading,user?.id]);
   const day=new URLSearchParams(search).get("day")||undefined;
+  const startFilter=new URLSearchParams(search).get("at");
   const duration=new URLSearchParams(search).get("minutes")==="60"?60:30;
   useEffect(()=>{
     if(!tutor)return;
     let active=true;
     setOpen(null);
     api.get("/slots/"+tutor_id,{params:{day,minutes:duration,days:day?1:61}})
-      .then(({data})=>{if(active)setOpen(data);}).catch(()=>{if(active)setOpen(false);});
+      .then(({data})=>{if(active)setOpen(startFilter===null?data:data.filter(item=>timeName(item)===clock(+startFilter)));}).catch(()=>{if(active)setOpen(false);});
     return ()=>{active=false;};
-  },[tutor,tutor_id,day,duration]);
+  },[tutor,tutor_id,day,duration,startFilter]);
   if(loading)return <p role="status">Loading…</p>;
   if(user && (user.id===tutor_id||user.id===tutor?.tutor_id))return <div className="page-shell">
     <p>Choose another tutor to request help.</p><Link className="link" to="/browse">Browse tutors</Link></div>;

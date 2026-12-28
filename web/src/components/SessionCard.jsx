@@ -1,3 +1,4 @@
+import {useAuth} from "../auth";
 import {useState} from "react";
 import {api,getContactInfo} from "../api";
 import {Avatar} from "./Photo";
@@ -13,7 +14,8 @@ export default function SessionCard({row,role,changed}){
   const [retry,refresh]=useState(0);
   const student=role==="student";
   const peer=student?"tutor":"student";
-  const tutorId=row.tutor_id;
+  const {user}=useAuth();
+  const tutorId=student?row.tutor_id:user.id;
   const b=row.booking;
   const pending=row.status==="pending";
   const booked=row.status==="accepted";

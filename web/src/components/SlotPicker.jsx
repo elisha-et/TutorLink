@@ -13,12 +13,22 @@ export default function SlotPicker({tutor,choice,choose,initialDay="",duration=3
   const [retry,refresh]=useState(0);
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
-    let live=true;
+    const controller=new AbortController();
+    let timer;
     setTimes(null);setFailed(false);
-    api.get("/slots/"+tutor,{params:{minutes,days:61}}).then(({data})=>{
-      if(live)setTimes(data);
-    }).catch(()=>{if(live)setFailed(true);});
-    return ()=>{live=false;};
+    async function load(again){
+      try{
+        const {data}=await api.get("/slots/"+tutor,{params:{minutes,days:61},signal:controller.signal});
+        if(!controller.signal.aborted)setTimes(data);
+      }catch(e){
+        if(controller.signal.aborted)return;
+        if(again&&(!e.response||e.response.status>=500)){
+          timer=setTimeout(()=>load(false),700);
+        }else setFailed(true);
+      }
+    }
+    load(true);
+    return ()=>{controller.abort();clearTimeout(timer);};
   },[tutor,minutes,retry]);
   const byDay=new Map();
   for(const time of times||[]){
