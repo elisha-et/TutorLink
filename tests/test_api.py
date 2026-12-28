@@ -208,3 +208,30 @@ def test_photo_reads(db):
     db.table().select().eq().limit().execute().data=[]
     assert client.get("/photos/tutors/"+key).status_code==204
     db.table.assert_called_with("directory_photos")
+
+
+@pytest.mark.parametrize("role,peer", [("student","tutor"), ("tutor","student")])
+def test_request_names_batched(db,role,peer):
+    rows = db.table().select().eq().order().execute()
+    rows.data = [dict(id=i, subject="MATH 156", student_id="s", tutor_id="t",
+                      status="pending", created_at="now") for i in range(8)]
+    key = peer[0]
+    db.table().select().in_().execute().data = [dict(id=key,name="Peer")]
+    db.reset_mock()
+    resp = client.get("/help-requests?as_role="+role)
+    assert resp.status_code == 200 and len(resp.json()) == 8
+    db.table().select().eq.assert_called_once_with(role+"_id","t")
+    db.table().select().in_.assert_called_once_with("id",[key])
+    assert all(row[peer+"_name"]=="Peer" and role+"_id" not in row for row in resp.json())
+
+
+def test_photo_interrupted_read(db):
+    read = db.table().select().eq().eq().limit().execute
+    read.side_effect = [main.httpx.ReadError("interrupted"), MagicMock(data=[])]
+    path = "/help-requests/00000000-0000-4000-8000-000000000001/photo"
+    assert client.get(path).status_code == 204
+    assert read.call_count == 2
+    read.reset_mock()
+    read.side_effect = ValueError()
+    assert client.get(path).status_code == 503
+    assert read.call_count == 1

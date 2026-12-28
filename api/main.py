@@ -18,6 +18,8 @@ import base64
 import json
 import uuid
 import io
+import time
+import httpx
 from datetime import datetime, timezone
 from typing import Literal
 from fastapi import Request, Response
@@ -656,6 +658,21 @@ def list_help_requests(
         
         response = query.order("created_at", desc=True).execute()
         
+        # Only fetch names for peers on this user's own requests. Keep the
+        # lookup bounded even when the same tutor appears in many rows.
+        peer = "tutor" if view_role == "student" else "student"
+        peer_ids = list(dict.fromkeys(hr[peer + "_id"] for hr in response.data))
+        names = {}
+        for start in range(0, len(peer_ids), 75):
+            try:
+                profiles = supabase.table("profiles").select("id,name").in_(
+                    "id", peer_ids[start:start+75]
+                ).execute().data
+                names.update({p["id"]: p["name"] for p in profiles})
+            except Exception:
+                # Keep the request available even if a name cannot be resolved.
+                continue
+
         items = []
         for hr in response.data:
             item = {
@@ -668,24 +685,9 @@ def list_help_requests(
                 "created_at": hr.get("created_at"),
             }
             
-            # Fetch names separately using the IDs
-            if view_role == "student":
-                # Get tutor name
-                item["tutor_id"] = hr["tutor_id"]
-                try:
-                    tutor_profile = supabase.table("profiles").select("name").eq("id", hr["tutor_id"]).single().execute()
-                    item["tutor_name"] = tutor_profile.data.get("name", "Unknown") if tutor_profile.data else "Unknown"
-                except:
-                    item["tutor_name"] = "Unknown"
-            else:
-                # Get student name
-                item["student_id"] = hr["student_id"]
-                try:
-                    student_profile = supabase.table("profiles").select("name").eq("id", hr["student_id"]).single().execute()
-                    item["student_name"] = student_profile.data.get("name", "Unknown") if student_profile.data else "Unknown"
-                except:
-                    item["student_name"] = "Unknown"
-            
+            other_id = hr[peer + "_id"]
+            item[peer + "_id"] = other_id
+            item[peer + "_name"] = names.get(other_id) or "Unknown"
             items.append(item)
         
         return items
@@ -827,7 +829,13 @@ def get_my_roles(current_user: dict = Depends(get_current_user)):
 # Photo access always goes through the API. No client-chosen owner on writes.
 def photo_result(query):
     try:
-        rows = query.limit(1).execute().data
+        read = query.limit(1)
+        try:
+            rows = read.execute().data
+        except httpx.TransportError:
+            # Retry an interrupted read once, preserving every ownership filter.
+            time.sleep(0.15)
+            rows = read.execute().data
         headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
         if not rows:
             return Response(status_code=204, headers=headers)
