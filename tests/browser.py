@@ -156,8 +156,78 @@ def check_photo_upload(page):
     assert not writes[-1].post_data_buffer
     print("Local photo preparation, consent, rejection, orientation, metadata and retry passed")
 
+def check_new_role(browser, first, choice):
+    from io import BytesIO
+    from PIL import Image
+    import base64
+    second = "tutor" if first=="student" else "student"
+    profile = dict(id="student",role=first,roles=[first],active_role=first,name="Test")
+    image = BytesIO()
+    Image.new("RGB",(320,320),"olive").save(image,"JPEG")
+    saved = base64.b64encode(image.getvalue()).decode()
+    photos = dict(private=None,student=None,tutor=None,revision="old")
+    if choice!="none":
+        photos[first]=saved
+    writes=[]
+    def handler(route):
+        req=route.request
+        path=urlparse(req.url).path
+        headers={"Access-Control-Allow-Origin":"*"}
+        if req.method=="OPTIONS":
+            headers.update({"Access-Control-Allow-Headers":"*", "Access-Control-Allow-Methods":"GET,PATCH,PUT,POST"})
+            headers["Access-Control-Allow-Headers"]=req.headers.get("access-control-request-headers","*")
+            return route.fulfill(status=204,headers=headers)
+        if path in ("/rest/v1/profiles","/rest/v1/tutor_profiles"):
+            if req.method=="PATCH":
+                profile.update(req.post_data_json)
+            if req.method!="GET":
+                return route.fulfill(status=204,headers=headers)
+            row=profile if path.endswith("/profiles") else dict(id=profile["id"],course_codes=[],availability=[])
+            return route.fulfill(json=row if "object" in req.headers.get("accept","") else [row],headers=headers)
+        if path.startswith("/me/photo/"):
+            if req.method=="GET":
+                return route.fulfill(json=photos,headers=headers)
+            writes.append(req)
+            photos[second]=saved
+            return route.fulfill(status=204,headers=headers)
+        return serve(route)
+    p=browser.new_page()
+    p.set_default_timeout(6500)
+    p.route("**/*",handler)
+    p.goto(origin+"/login?next=%2F"+first+"%2Fprofile")
+    p.locator("input[type=email]").fill(account["email"])
+    p.locator("input[type=password]").fill("synthetic-test")
+    p.locator("input[type=password]").press("Enter")
+    p.get_by_role("button",name="Become a Tutor" if second=="tutor" else "Add Student Role").click()
+    p.wait_for_url(origin+"/"+second+"/profile")
+    panel=p.locator(".photo")
+    if choice=="none":
+        panel.get_by_text("Choose photo").wait_for()
+        assert not panel.locator(".photo-offer").count() and not writes
+    else:
+        panel.get_by_text("Skip for now").wait_for()
+        assert not writes and panel.locator("img").get_attribute("src").endswith(saved)
+        if choice=="skip":
+            panel.get_by_text("Skip for now").click()
+            panel.get_by_text("Sharing unchanged.",exact=False).wait_for()
+            p.reload()
+            panel.get_by_text("Change photo").wait_for()
+            assert not writes and not panel.locator(".photo-offer").count()
+        else:
+            panel.get_by_text("Publish publicly" if second=="tutor" else "Share with my tutors",exact=True).click()
+            panel.get_by_text("Sharing updated.").wait_for()
+            assert len(writes)==1 and not writes[0].post_data_buffer
+            assert writes[0].headers["x-photo-source"]==first
+            assert writes[0].headers["x-photo-visibility"]=="both"
+    p.close()
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    for first in ("student","tutor"):
+        for choice in ("skip","share","none"):
+            check_new_role(browser,first,choice)
+    print("Both role additions, optional reuse, skipping and absent photo passed")
     page = browser.new_page()
     page.set_default_timeout(4500)
     page.route("**/*", serve)

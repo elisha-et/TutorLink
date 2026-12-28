@@ -1,3 +1,4 @@
+import {useNavigate} from "react-router-dom";
 import Photo from "../components/Photo";
 import { useState, useEffect } from "react";
 import { supabase } from "../lib/supabase";
@@ -6,6 +7,7 @@ import {useCatalog} from "../useCatalog";
 import {CatalogSource, CourseBox} from "../components/Courses";
 
 export default function TutorProfile() {
+  const navigate = useNavigate();
   const { user, refreshProfile, addRole } = useAuth();
 
   
@@ -140,7 +142,7 @@ export default function TutorProfile() {
     
     try {
       await addRole("student");
-      setMsg("Student role added! You can now browse tutors and request help.");
+      navigate("/student/profile", { state: { photoFor: "student" } });
     } catch (e) {
       setErr(e?.message || "Failed to add student role");
     } finally {

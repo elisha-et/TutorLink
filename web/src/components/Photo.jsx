@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from "react";
+import {useLocation, useNavigate} from "react-router-dom";
 import {Camera, Trash2} from "lucide-react";
 import {decodePhoto, encodePhoto, PhotoError} from "../preparePhoto";
 import {useAuth} from "../auth";
@@ -60,6 +61,9 @@ export default function Photo({name,role}){
 }
 
 function PhotoPanel({name,role,roles}){
+  const location=useLocation();
+  const navigate=useNavigate();
+  const prompt=useRef(null);
   const [state,setState]=useState(null);
   const [refresh,reload]=useState(0);
   const [error,setError]=useState("");
@@ -130,6 +134,19 @@ function PhotoPanel({name,role,roles}){
   const source=state?.[role]?role:state?.student?"student":state?.tutor?"tutor":"private";
   const current=state?.[source];
   const active={student:!!state?.student,tutor:!!state?.tutor};
+  const added=location.state?.photoFor===role;
+  const offer=added&&!!current&&!active[role];
+  useEffect(()=>{
+    if(!state||!added)return;
+    if(offer)prompt.current?.focus({preventScroll:true});
+    else navigate(location.pathname,{replace:true,state:null});
+  },[state,added,offer,location.pathname,navigate]);
+
+  function skip(){
+    setError("");
+    setMessage("Sharing unchanged. You can share later from this profile.");
+    navigate(location.pathname,{replace:true,state:null});
+  }
   const button=sharing.tutor?(sharing.student?"Publish and share":"Publish tutor photo"):
     sharing.student?"Share with my tutors":"Save privately";
   return <section className="photo panel" aria-label="Profile photo">
@@ -140,7 +157,22 @@ function PhotoPanel({name,role,roles}){
         {current&&<p><strong>Currently visible to</strong> · {audience(active)}</p>}
       </div>
     </div>
-    {state&&<fieldset disabled={!!busy} className="photo-controls">
+    {offer&&<div className="photo-offer">
+      <h3 ref={prompt} tabIndex={-1}>{role==="tutor"
+        ?"Publish your saved photo on your tutor listing?"
+        :"Share your saved photo with tutors you request help from?"}</h3>
+      <p>{role==="tutor"
+        ?"Anyone browsing TutorLink could see this photo. Your student sharing choice stays the same."
+        :"Only tutors on your pending and accepted requests would see it there. Your tutor listing stays the same."}</p>
+      <div className="actions">
+        <button className="btn btn-primary" type="button" disabled={!!busy}
+          onClick={()=>save(source,{...active,[role]:true})}>
+          {role==="tutor"?"Publish publicly":"Share with my tutors"}
+        </button>
+        <button type="button" disabled={!!busy} className="link" onClick={skip}>Skip for now</button>
+      </div>
+    </div>}
+    {state&&!offer&&<fieldset disabled={!!busy} className="photo-controls">
       <legend>Photo and sharing</legend>
       {different&&<div className="legacy-photos">
         <p>You have two different photos. Choose one to replace both, or cancel to keep them separate. Stopping one share removes that photo and keeps the other.</p>
