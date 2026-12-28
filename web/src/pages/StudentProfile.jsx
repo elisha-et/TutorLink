@@ -90,12 +90,7 @@ export default function StudentProfile() {
     
     try {
       await addRole("tutor");
-      setMsg("Tutor role added! Redirecting to set up your tutor profile...");
-      
-      // Redirect to tutor profile page after a short delay
-      setTimeout(() => {
-        navigate("/tutor/profile");
-      }, 1500);
+      navigate("/tutor/profile", { state: { photoFor: "tutor" } });
     } catch (e) {
       setErr(e?.message || "Failed to add tutor role");
     } finally {
