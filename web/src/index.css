@@ -20,7 +20,7 @@ h1,h2,h3,p { margin:0; overflow-wrap:anywhere }
 h1,h2,h3,strong { letter-spacing:-.032em; line-height:1.15 }
 h1 { font-size:clamp(34px,4vw,55px); letter-spacing:-.052em; font-weight:650 }
 h2 { font-size:22px } h3 { font-size:20px }
-h1 em,.landing h2 em { color:var(--accent); font:italic 400 1.17em/.88 "Instrument Serif", Georgia,serif; letter-spacing:-.018em }
+h1 em,.landing h2 em,.greeting em { color:var(--accent); font:italic 400 1.17em/.88 "Instrument Serif", Georgia,serif; letter-spacing:-.018em }
 p,small { color:var(--muted) }
 svg.lucide-arrow-right { transition:transform .15s }
 a:hover svg.lucide-arrow-right { transform:translateX(3px) }
@@ -213,7 +213,7 @@ nav [aria-current] {color:var(--accent);text-decoration:underline;text-underline
 .product-links {border-top:1px solid var(--border);display:flex;align-items:center;gap:18px 34px;flex-wrap:wrap;font-size:15px;padding:36px 1% 0}
 .product-links .brand {margin-right:auto}
 .dashboard h1 {font-weight:750;margin-bottom:12px}
-.dashboard>p {font-size:21px}
+.dashboard .greeting {font-size:clamp(23px,3vw,40px);font-weight:700;line-height:1.2;letter-spacing:-.035em;color:var(--text)}
 .desk,.student-desk {margin-top:56px}
 .student-desk {max-width:880px}
 .desk {display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,30%);gap:7%}

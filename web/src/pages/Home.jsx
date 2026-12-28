@@ -37,9 +37,10 @@ export default function Home(){
     const role=user.activeRole||user.role;
     if(!role)return <p role="status">Loading profile…</p>;
     const tutor=role==="tutor";
+    const firstName=user.name?.trim().split(/\s+/)[0];
     return <div className="wide dashboard">
       <h1>{tutor?"Tutor":"Student"} Dashboard</h1>
-      <p>Welcome back, {user.name?.trim().split(/\s+/)[0]||"there"}.</p>
+      <p className="greeting">Welcome back{firstName&&<>, <em>{firstName}</em></>}.</p>
       <div className={tutor?"desk":"student-desk"}>
         <Requests role={role} compact key={role+user.id}/>
         {tutor&&<TutorSetup key={user.id} user={user}/>}
