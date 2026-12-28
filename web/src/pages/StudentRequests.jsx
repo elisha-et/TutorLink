@@ -35,6 +35,8 @@ function RequestCard({row,role,update}) {
     <p>{row.description}</p>
     <small>{row.created_at&&new Date(row.created_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}
       {!!row.preferred_times?.length&&" · Preferred times: "+row.preferred_times.join(", ")}</small>
+    {row.status==="accepted"&&<p>Get in touch to agree on a time.</p>}
+    {student&&row.status==="pending"&&<p>Waiting for your tutor to respond.</p>}
     {active&&<div className="actions">
       {!student&&row.status==="pending"&&<>
         <button className="btn btn-primary" disabled={busy} onClick={()=>act("accepted")}>Accept</button>
@@ -72,18 +74,39 @@ export default function Requests({role="student",compact=false}){
     setNotice("Request "+status+" successfully!");
   }
   const rows=items.filter(r=>filter==="All"||r.status===filter.toLowerCase());
-  const list=compact?rows.slice(0,3):rows;
+  const tutor=role==="tutor";
+  const groups=tutor?
+    [["pending","Needs a response"],["accepted","Accepted"],["declined","Declined"],["closed","Closed"]]:
+    [["accepted","Ready to connect"],["pending","Pending"],["declined","Declined"],["closed","Closed"]];
+  function renderCard(row){
+    return <RequestCard key={row.id} row={row} role={role} update={update}/>;
+  }
   return <section className={compact?"recent":"page-shell"}>
-    {compact?<h2>Recent requests</h2>:<><h1>My <em>requests.</em></h1>
+    {compact?<div className="row-title"><h2>{tutor?"Student requests":"My requests"}</h2>
+      <Link className="link" to={"/"+role+"/requests"}>All requests</Link>
+      <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button></div>:<><h1>My <em>requests.</em></h1>
       <p>{role==="student"?"Track your requests and see contact details after acceptance.":"Respond to students and connect after acceptance."}</p></>}
-    <div className="tabs">
+    {!compact&&<div className="tabs">
       {!compact&&["All","Pending","Accepted","Declined","Closed"].map(f=>
         <button key={f} aria-pressed={f===filter} onClick={()=>setFilter(f)}>{f}</button>)}
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button>
-    </div>
+    </div>}
     <div role="status">{status==="loading"?"Loading requests…":status==="error"?"Couldn’t load requests. Try refreshing.":notice}</div>
-    {status==="ready"&&(list.length?list.map(row=><RequestCard key={row.id} row={row} role={role} update={update}/>):
-      <div className="empty panel"><h3>No {filter==="All"?"":filter.toLowerCase()} requests yet.</h3>
-        {role==="student"?<Link className="link" to="/browse">Find a tutor</Link>:<Link className="link" to="/tutor/profile">Review your course listing</Link>}</div>)}
+    {status==="ready"&&!rows.length&&<div className="empty panel">
+      <h3>{filter==="All"?"No requests yet":"No "+filter.toLowerCase()+" requests"}</h3>
+      {filter==="All"&&(tutor?<p>When students request your help, you can respond here.</p>:
+        <><p>Choose your course and send a tutor your first request.</p>
+          <Link className="link" to="/browse">Find a Tutor</Link></>)}
+    </div>}
+    {status==="ready"&&(compact?groups.map(([value,label])=>{
+      const group=rows.filter(row=>row.status===value);
+      if(!group.length)return null;
+      const active=value==="pending"||value==="accepted";
+      return <section key={value} className="request-group">
+        <h3>{label} <small>({group.length})</small></h3>
+        {group.slice(0,active?3:1).map(renderCard)}
+        {group.length>(active?3:1)&&<Link className="link" to={"/"+role+"/requests"}>View all requests</Link>}
+      </section>;
+    }):rows.map(renderCard))}
   </section>;
 }

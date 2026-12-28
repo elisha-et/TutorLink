@@ -1,6 +1,6 @@
 # Phase 2 review
 
-TutorLink opens in light mode and remembers the visitor's choice on the current browser. The landing directory uses the same search endpoint as Browse. The catalog, course verification rules and paused transcript workflow stay in place.
+TutorLink opens in light mode and remembers the visitor's choice on the current browser. The landing page opens the directory with the selected course. Dashboards order requests by the next action for each role. The catalog, course verification rules and paused transcript workflow stay in place.
 
 ## Optional photos
 

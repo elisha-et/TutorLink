@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {Link, useLocation, useNavigate} from "react-router-dom";
+import {Link, NavLink, useLocation, useNavigate} from "react-router-dom";
 import {Sun,Moon,Menu,X} from "lucide-react";
 import {useTheme} from "../contexts/ThemeContext";
 import {useAuth} from "../auth";
@@ -24,12 +24,12 @@ export default function NavBar(){
   return <header onKeyDown={e=>{if(e.key==="Escape") setOpen(false);}}>
     <div className="mast">
       <Link className="brand" to="/" onClick={()=>setOpen(false)}>TutorLink</Link>
-      <nav id="site-menu" className={open?"open":""} onClick={()=>setOpen(false)}>
-        <Link to="/browse">Find a tutor</Link>
-        {role?<><Link to={`/${role}/requests`}>My requests</Link><Link to={`/${role}/profile`}>My profile</Link>
+      <nav aria-label="Main" id="site-menu" className={open?"open":""} onClick={()=>setOpen(false)}>
+        {role&&<NavLink end to="/">Dashboard</NavLink>}
+        <NavLink to="/browse">Find a Tutor</NavLink>
+        {role?<><NavLink to={`/${role}/requests`}>My requests</NavLink><NavLink to={`/${role}/profile`}>My profile</NavLink>
           {user.roles?.includes(other)&&<button onClick={()=>change(false)}>Switch to {other}</button>}</>:
-          <><Link to="/register?role=tutor">Become a tutor</Link>
-          <Link to="/#how" onClick={()=>{if(location.pathname==="/")document.getElementById("how")?.scrollIntoView();}}>How it works</Link></>}
+          <Link aria-current={location.hash==="#how"?"location":undefined} to="/#how">How it Works</Link>}
       </nav>
       <div className="tools">
         <button className="icon" onClick={toggleTheme} aria-label={dark?"Use light mode":"Use dark mode"}>{dark?<Sun/>:<Moon/>}</button>

@@ -1,28 +1,49 @@
-import {useEffect,useState} from "react";
+import {createElement,useEffect,useState} from "react";
 import {Link,useNavigate,useLocation} from "react-router-dom";
-import {ArrowRight,Search} from "lucide-react";
+import {ArrowRight,BookOpen,ContactRound,FileText,Search,UserRound} from "lucide-react";
 import {CourseBox,CatalogSource} from "../components/Courses";
-import {Discovery} from "./BrowseTutors";
 import {useAuth} from "../auth";
 import Requests from "./StudentRequests";
+import TutorSetup from "../components/TutorSetup";
+
+const steps=[
+  ["Find your course","Search by course name, code or a familiar nickname like “orgo.”"],
+  ["Choose a tutor","Compare profiles and availability to find someone who fits your needs."],
+  ["Request help","Describe what you’re working on. Once your tutor accepts, you can contact them directly."]
+];
+const features=[
+  [BookOpen,"Howard courses","Look up the exact class on your syllabus, from MATH 156 to CHEM 141."],
+  [UserRound,"Tutor profiles","Read a tutor’s introduction, see the courses they offer and check when they’re available."],
+  [FileText,"Help requests","Suggest times when you ask for help and follow each request from your dashboard."],
+  [ContactRound,"Contact after acceptance","Phone numbers and scheduling links stay private until a tutor accepts a request."]
+];
 
 export default function Home(){
   const {user,loading}=useAuth();
   const nav=useNavigate();
-  const {hash}=useLocation();
+  const {hash,key}=useLocation();
   const [query,setQuery]=useState("");
   function go(code){nav(code.trim()?"/browse?q="+encodeURIComponent(code.trim()):"/browse");}
-  useEffect(()=>{if(hash==="#how"&&!loading)document.getElementById("how")?.scrollIntoView();},[hash,loading]);
+  useEffect(()=>{
+    if(loading)return;
+    if(hash==="#how"&&!user){
+      const section=document.getElementById("how");
+      section?.focus({preventScroll:true});
+      section?.scrollIntoView();
+    }else window.scrollTo(0,0);
+  },[hash,key,loading,user]);
   if(loading)return <p role="status">Loading…</p>;
   if(user){
     const role=user.activeRole||user.role;
     if(!role)return <p role="status">Loading profile…</p>;
+    const tutor=role==="tutor";
     return <div className="wide dashboard">
-      <small>{role==="tutor"?"Tutor":"Student"} dashboard</small>
-      <h1>Welcome, <em>{user.name?.split(" ")[0]||"there"}.</em></h1>
-      <div className="actions"><Link className="btn btn-primary" to={role==="tutor"?"/tutor/profile":"/browse"}>{role==="tutor"?"Edit tutor listing":"Find a tutor"} <ArrowRight/></Link>
-        <Link className="btn" to={"/"+role+"/requests"}>All requests</Link></div>
-      <Requests role={role} compact key={role}/>
+      <h1>{tutor?"Tutor":"Student"} Dashboard</h1>
+      <p>Welcome back, {user.name?.trim().split(/\s+/)[0]||"there"}.</p>
+      <div className={tutor?"desk":"student-desk"}>
+        <Requests role={role} compact key={role+user.id}/>
+        {tutor&&<TutorSetup key={user.id} user={user}/>}
+      </div>
     </div>;
   }
   return <div className="landing">
@@ -34,16 +55,26 @@ export default function Home(){
         <button className="btn btn-primary">Find tutors</button>
       </form>
       <CatalogSource/>
-      <div className="examples">Try a course:
+      <div className="examples">Try a course
         <button onClick={()=>go("MATH 156")}>MATH 156 · Calculus I</button>
         <button onClick={()=>go("CHEM 141")}>CHEM 141 · Organic Chemistry I</button>
       </div>
     </section>
-    <Discovery compact/>
-    <section className="steps" id="how">
-      <Link to="/browse"><strong>Find a tutor</strong>Search by course and compare availability. <ArrowRight/></Link>
-      <Link to="/register?role=tutor"><strong>Become a tutor</strong>Share what you know with your peers. <ArrowRight/></Link>
-      <div><strong>How it works</strong>Send a request. Once accepted, connect directly.</div>
+    <section className="guide" id="how" tabIndex={-1} aria-labelledby="guide-title">
+      <h2 id="guide-title">How it <em>works.</em></h2>
+      <ol>{steps.map(([title,text],i)=><li key={title}><span aria-hidden="true">0{i+1}</span>
+        <h3>{title}</h3><p>{text}</p></li>)}</ol>
     </section>
+    <section className="benefits">
+      <h2>Everything you need <em>to succeed.</em></h2>
+      <div>{features.map(([Icon,title,text])=><div key={title}>
+        {createElement(Icon,{"aria-hidden":true})}<div><h3>{title}</h3><p>{text}</p></div></div>)}</div>
+    </section>
+    <section className="closing"><h2>Ready to get <em>started?</em></h2>
+      <Link className="btn btn-primary" to="/register">Create an account <ArrowRight/></Link>
+    </section>
+    <div className="product-links"><Link className="brand" to="/">TutorLink</Link>
+      <Link to="/browse">Find a Tutor</Link><Link to="/#how">How it Works</Link>
+      <Link to="/login">Log in</Link><Link to="/register">Get started</Link></div>
   </div>;
 }

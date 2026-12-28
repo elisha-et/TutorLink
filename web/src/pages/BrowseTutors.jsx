@@ -1,19 +1,18 @@
 import {useEffect, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
-import {Search, ArrowRight, ArrowUpRight, UserRound, X} from "lucide-react";
+import {Search, ArrowRight, ArrowUpRight, X} from "lucide-react";
 import {searchTutors} from "../api";
 import {CatalogSource, CourseBox, CourseList} from "../components/Courses";
 import {Avatar} from "../components/Photo";
 import {useCatalog} from "../useCatalog";
 
-export function Discovery({compact=false}) {
+function Discovery() {
   const navigate = useNavigate();
   const {search,key}=useLocation();
   const params=new URLSearchParams(search);
-  const [sample,setSample]=useState("MATH 156");
-  const term=compact ? sample : params.get("q")||"";
-  const when=compact ? "" : params.get("when")||"";
-  const only=params.get("verified")==="1"&&!compact;
+  const term=params.get("q")||"";
+  const when=params.get("when")||"";
+  const only=params.get("verified")==="1";
   const {courses}=useCatalog();
   const title=courses.find(c=>c.code===term)?.title;
   const [course,setCourse]=useState(term);
@@ -37,26 +36,16 @@ export function Discovery({compact=false}) {
     if(verified)next.set("verified","1");
     navigate("/browse?"+next);
   }
-  const suffix=compact?"?q="+encodeURIComponent(term):search;
-  const shown=compact?results.slice(0,3):results;
-  return <section className={compact?"directory preview":"directory"} aria-label="Tutor directory">
-    {compact?<><div className="panel-nav"><strong>TutorLink</strong>
-      <span>Find a tutor</span><Link to="/browse">Browse all</Link>
-      <Link aria-label="Your account" to="/login"><UserRound/></Link></div>
-      <div className="sample-controls">
-        <Link className="sample-code" to={"/browse"+suffix}><Search/>{term||"All courses"}</Link>
-        {["MATH 156","CHEM 141","PHYS 013"].map(code=>
-          <button key={code} aria-pressed={term===code} onClick={()=>setSample(code)}>{code}</button>)}
-      </div></>:
-      <><form className="filters" onSubmit={e=>{e.preventDefault();submit(course);}}>
+  return <section className="directory" aria-label="Tutor directory">
+      <form className="filters" onSubmit={e=>{e.preventDefault();submit(course);}}>
         <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={submit}/>
           {course&&<button type="button" aria-label="Clear course" onClick={()=>submit("")}><X/></button>}</div>
         <input className="input" aria-label="Availability" placeholder="Day or time" value={availability} onChange={e=>setAvailability(e.target.value)}/>
         <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Verified only</label>
         <button className="btn btn-primary">Find tutors</button>
       </form><CatalogSource/>
-      <div className="examples">{["Calculus","Chemistry","Economics","Orgo"].map(q=>
-        <button key={q} onClick={()=>submit(q)}>{q}</button>)}</div></>}
+      <div className="examples"><strong>Suggested courses</strong>{["Calculus","Chemistry","Economics","Orgo"].map(q=>
+        <button key={q} onClick={()=>submit(q)}>{q}</button>)}</div>
     <div className="directory-body">
       <h2>{term?"Tutors for "+term+(title?" · "+title:""):"All tutors"}</h2>
       <div role="status">
@@ -69,8 +58,8 @@ export function Discovery({compact=false}) {
             <a className="link" href="https://ous.howard.edu/academic-resources/ace-learning-support-services" target="_blank" rel="noreferrer">ACE tutoring <ArrowUpRight/></a></div>
         </div>}
       </div>
-      {state==="ready"&&<div className="cards">{shown.map(t=>
-        <Link key={t.tutor_id} className="profile-card" to={"/tutors/"+t.tutor_id+suffix}>
+      {state==="ready"&&<div className="cards">{results.map(t=>
+        <Link key={t.tutor_id} className="profile-card" to={"/tutors/"+t.tutor_id+search}>
           <Avatar name={t.name} url={"/photos/tutors/"+t.tutor_id}/>
           <div className="identity"><h3>{t.name}</h3><p>{t.bio||t.availability?.join(" · ")}</p>
             <span className="link">View profile <ArrowRight/></span></div>
@@ -79,7 +68,6 @@ export function Discovery({compact=false}) {
             {t.courses?.length>3&&<small>+ {t.courses.length-3} more courses</small>}
           </div>
         </Link>)}</div>}
-      {compact&&results.length>3&&<Link className="link" to={"/browse"+suffix}>See all matches <ArrowRight/></Link>}
     </div>
   </section>;
 }

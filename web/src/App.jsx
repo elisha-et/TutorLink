@@ -1,5 +1,6 @@
 // src/App.jsx
-import { Routes, Route } from "react-router-dom";
+import {useEffect} from "react";
+import { Routes, Route, useLocation } from "react-router-dom";
 
 import NavBar from "./components/NavBar";
 
@@ -19,6 +20,8 @@ import StudentRequests from "./pages/StudentRequests";
 import TutorDetail from "./pages/TutorDetail";
 
 export default function App() {
+  const {pathname}=useLocation();
+  useEffect(()=>{if(pathname!=="/")window.scrollTo(0,0);},[pathname]);
   return (<>
     {import.meta.env.VITE_REVIEW_MODE === "true" && <div className="review" role="note">Phase 2 preview · Synthetic profiles only · Use demo accounts and fictional photos</div>}
     <NavBar/>

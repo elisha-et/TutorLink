@@ -28,6 +28,17 @@ function suggestions(rows, value) {
 function CourseMenu({list, options, active, selected, select, failed, retry, loading}) {
   const viewport = useRef(null);
   const count = options.length;
+  // Keep the bottom options reachable when a tall hero places the field low on screen.
+  useLayoutEffect(() => {
+    const menu = viewport.current.parentElement;
+    const observer = new ResizeObserver(() => {
+      if (menu.getBoundingClientRect().bottom > window.innerHeight) {
+        menu.scrollIntoView({block:"nearest"});
+      }
+    });
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, []);
   // Keep aria-activedescendant mounted even when the user scrolls past it.
   const rangeExtractor = useCallback(range => {
     const indices = defaultRangeExtractor(range);
