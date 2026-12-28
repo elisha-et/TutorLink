@@ -227,6 +227,34 @@ def check_new_role(browser, first, choice):
     p.close()
 
 
+def check_guide(page, *, mobile=False, keyboard=False, smooth=True):
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    if mobile:
+        menu.tap()
+    link = page.locator("nav").get_by_text("How it Works")
+    link.wait_for()
+    page.evaluate("""() => {
+        window.guideSteps = [];
+        window.onscroll = () => window.guideSteps.push(scrollY);
+    }""")
+    if keyboard:
+        link.press("Enter")
+    elif mobile:
+        link.tap()
+    else:
+        link.click()
+    expect(page).to_have_url(origin+"/#how")
+    expect(page.locator("#how")).to_be_focused()
+    page.wait_for_function("Math.abs(document.querySelector('#how').getBoundingClientRect().top - 24) < 1.5",timeout=5000)
+    expect(page.locator("#guide-title")).to_be_in_viewport()
+    if mobile:
+        expect(menu).to_have_attribute("aria-expanded","false")
+    if smooth:
+        assert page.evaluate("guideSteps.some(y => y > 0 && y < scrollY - 2)")
+    else:
+        assert page.evaluate("guideSteps.every(y => y === 0 || Math.abs(y - scrollY) < 2)"), page.evaluate("guideSteps")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     for first in ("student","tutor"):
@@ -247,8 +275,11 @@ with sync_playwright() as pw:
     page.reload()
     search = page.locator(".subject-search-input")
     assert len(queries)==0
-    page.locator("nav").get_by_text("How it Works").click()
-    expect(page.locator("#how")).to_be_in_viewport()
+    check_guide(page)
+    page.locator(".brand").first.click()
+    page.emulate_media(reduced_motion="reduce")
+    check_guide(page,keyboard=True,smooth=False)
+    page.emulate_media(reduced_motion="no-preference")
     page.locator(".brand").first.click()
     search.click()
     menu = page.get_by_role("listbox")
@@ -388,6 +419,9 @@ with sync_playwright() as pw:
     mobile = browser.new_page(viewport={"width":375,"height":740},is_mobile=True,has_touch=True)
     mobile.route("**/*", serve)
     mobile.goto(origin)
+    check_guide(mobile,mobile=True)
+    mobile.locator(".brand").first.tap()
+    print("Guide smooth scroll, keyboard, reduced motion and mobile menu passed")
     field = mobile.get_by_role("combobox",name="Howard course")
     field.tap()
     popup = mobile.get_by_role("listbox")

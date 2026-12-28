@@ -1,5 +1,5 @@
-import {createElement,useEffect,useState} from "react";
-import {Link,useNavigate,useLocation} from "react-router-dom";
+import {createElement,useEffect,useRef,useState} from "react";
+import {Link,useNavigate,useLocation,useNavigationType} from "react-router-dom";
 import {ArrowRight,BookOpen,ContactRound,FileText,Search,UserRound} from "lucide-react";
 import {CourseBox,CatalogSource} from "../components/Courses";
 import {useAuth} from "../auth";
@@ -22,16 +22,22 @@ export default function Home(){
   const {user,loading}=useAuth();
   const nav=useNavigate();
   const {hash,key}=useLocation();
+  const navigation=useNavigationType();
+  const landingReady=useRef(false);
   const [query,setQuery]=useState("");
   function go(code){nav(code.trim()?"/browse?q="+encodeURIComponent(code.trim()):"/browse");}
   useEffect(()=>{
     if(loading)return;
+    // Only animate links within an already visible landing page.
+    const onPage=landingReady.current&&navigation!=="POP";
+    landingReady.current=!user;
     if(hash==="#how"&&!user){
       const section=document.getElementById("how");
       section?.focus({preventScroll:true});
-      section?.scrollIntoView();
+      const smooth=onPage&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      section?.scrollIntoView({behavior:smooth?"smooth":"instant",block:"start"});
     }else window.scrollTo(0,0);
-  },[hash,key,loading,user]);
+  },[hash,key,loading,user,navigation]);
   if(loading)return <p role="status">Loading…</p>;
   if(user){
     const role=user.activeRole||user.role;
