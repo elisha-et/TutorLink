@@ -4,9 +4,11 @@ import {Search, ArrowRight, ArrowUpRight, X} from "lucide-react";
 import {searchTutors} from "../api";
 import {CatalogSource, CourseBox, CourseList} from "../components/Courses";
 import {Avatar} from "../components/Photo";
+import {useAuth} from "../auth";
 import {useCatalog} from "../useCatalog";
 
 function Discovery() {
+  const {user,loading}=useAuth();
   const navigate = useNavigate();
   const {search,key}=useLocation();
   const params=new URLSearchParams(search);
@@ -22,13 +24,15 @@ function Discovery() {
   const [state,setState]=useState("loading");
   const [attempt,retry]=useState(0);
   useEffect(()=>{
+    if(loading)return;
     let live=true;
     setCourse(term);setAvailability(when);setVerified(only);setState("loading");
     searchTutors({course:term,availability:when,verifiedOnly:only})
       .then(data=>{if(live){setResults(data);setState("ready");}})
       .catch(()=>{if(live)setState("error");});
     return ()=>{live=false;};
-  },[key,term,when,only,attempt]);
+  },[key,term,when,only,attempt,loading,user?.id]);
+  const visible=results.filter(t=>t.tutor_id!==user?.id);
   function submit(code){
     const next=new URLSearchParams();
     if(code.trim())next.set("q",code.trim());
@@ -36,6 +40,7 @@ function Discovery() {
     if(verified)next.set("verified","1");
     navigate("/browse?"+next);
   }
+  if(loading)return <p role="status">Loading…</p>;
   return <section className="directory" aria-label="Tutor directory">
       <form className="filters" onSubmit={e=>{e.preventDefault();submit(course);}}>
         <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={submit}/>
@@ -51,14 +56,14 @@ function Discovery() {
       <div role="status">
         {state==="loading"&&<p>Looking for tutors…</p>}
         {state==="error"&&<p>Tutors couldn’t load. <button className="link" onClick={()=>retry(n=>n+1)}>Try again</button></p>}
-        {state==="ready"&&!results.length&&<div className="empty">
+        {state==="ready"&&!visible.length&&<div className="empty">
           <h3>No tutors found{only?" with this verification":""}.</h3>
           <p>{only?"Try removing the verified filter.":"Try another course or check Howard’s academic support options."}</p>
           <div className="actions"><Link className="link" to="/browse">Browse all tutors <ArrowRight/></Link>
             <a className="link" href="https://ous.howard.edu/academic-resources/ace-learning-support-services" target="_blank" rel="noreferrer">ACE tutoring <ArrowUpRight/></a></div>
         </div>}
       </div>
-      {state==="ready"&&<div className="cards">{results.map(t=>
+      {state==="ready"&&<div className="cards">{visible.map(t=>
         <Link key={t.tutor_id} className="profile-card" to={"/tutors/"+t.tutor_id+search}>
           <Avatar name={t.name} url={"/photos/tutors/"+t.tutor_id}/>
           <div className="identity"><h3>{t.name}</h3><p>{t.bio||t.availability?.join(" · ")}</p>

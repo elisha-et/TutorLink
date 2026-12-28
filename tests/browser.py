@@ -58,6 +58,104 @@ def serve(route):
     route.fulfill(json=data,headers=headers)
 
 
+def check_photo_upload(page):
+    from io import BytesIO
+    from PIL import Image, ImageCms
+    writes = []
+    def photo(route):
+        if route.request.method == "OPTIONS":
+            return serve(route)
+        headers = {"Access-Control-Allow-Origin":"*"}
+        if route.request.url.endswith("/settings"):
+            return route.fulfill(json={"student":None,"tutor":None,"private":None,"revision":"empty"},headers=headers)
+        if route.request.method == "PUT":
+            writes.append(route.request)
+            if len(writes) == 1:
+                return route.fulfill(status=503,json={"detail":"Could not save your photo."},headers=headers)
+        route.fulfill(status=204,headers=headers)
+
+    page.route("**/me/photo/student**", photo)
+    page.goto(origin+"/student/profile")
+    picker = page.locator(".photo input[type=file]")
+    share = page.get_by_text("Share with my tutors",exact=True)
+    status = page.locator(".photo [role=alert]")
+    def pick(data, mime="image/jpeg"):
+        picker.set_input_files(dict(name="fixture.jpg",mimeType=mime,buffer=data))
+    def encode(im, fmt="JPEG", **opts):
+        stream = BytesIO()
+        im.save(stream,fmt,**opts)
+        return stream.getvalue()
+
+    pick(encode(Image.new("RGB",(63,100))))
+    expect(status).to_contain_text("at least 64")
+    pick(b"broken")
+    expect(status).to_contain_text("couldn’t be opened")
+    pick(encode(Image.new("RGB",(100,100)), "PNG", save_all=True,
+                append_images=[Image.new("RGB",(100,100),"blue")]))
+    expect(status).to_contain_text("animated")
+    picker.evaluate("""el => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array(25*1024*1024+1)],"big.jpg",{type:"image/jpeg"}));
+      el.files = data.files;
+      el.dispatchEvent(new Event("change",{bubbles:true}));
+    }""")
+    expect(status).to_contain_text("25 MB")
+    expect(share).to_have_count(0)
+    for im in [Image.new("P",(100,100)),Image.new("RGBA",(90,100)),Image.new("I;16",(90,100))]:
+        pick(encode(im, "PNG"), "image/png")
+        expect(page.get_by_text("Save privately")).to_be_enabled()
+        page.locator(".photo").get_by_text("Cancel",exact=True).click()
+    exif = Image.Exif()
+    exif[274] = 6
+    exif[270] = "private-fixture"
+    icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    im = Image.new("RGB",(8064,6048),"blue")
+    im.paste("red",(0,0,4032,6048))
+    # The label is wrong, but the image bytes are a real JPEG.
+    pick(encode(im,exif=exif,icc_profile=icc), "image/png")
+    canvas=page.locator(".photo canvas")
+    expect(canvas).to_have_js_property("width",1024,timeout=20000)
+    page.get_by_label("Zoom",exact=True).press("End")
+    canvas.press("ArrowRight")
+    expect(page.get_by_label("Horizontal position")).to_have_value("5")
+    page.get_by_text("Reset crop").click()
+    expect(page.get_by_label("Zoom",exact=True)).to_have_value("1")
+    assert not page.get_by_role("checkbox").first.is_checked()
+    page.get_by_label("Tutors on my pending and accepted requests").check()
+    assert not writes
+    share.click()
+    expect(status).to_contain_text("Could not save your photo.")
+    share.click()
+    expect(page.locator(".photo [role=status]")).to_have_text("Photo saved.")
+    assert len(writes)==2 and writes[0].post_data_buffer == writes[1].post_data_buffer
+    req = writes[1]
+    assert req.headers["content-type"]=="image/jpeg" and req.headers["x-photo-visibility"]=="student"
+    assert len(req.post_data_buffer) < 3*1024*1024 and b"private-fixture" not in req.post_data_buffer
+    with Image.open(BytesIO(req.post_data_buffer)) as result:
+        assert result.format=="JPEG" and result.size==(1024,1024)
+        assert result.getpixel((512,100))[0] > 230 and result.getpixel((512,900))[2] > 230
+    # A legacy pair needs a deliberate choice. Loading, choosing and
+    # cancelling must not overwrite either image or carry over publication.
+    import base64
+    settings=dict(revision="legacy",private=None,
+      student=base64.b64encode(encode(Image.new("RGB",(80,80),"blue"))).decode(),
+      tutor=base64.b64encode(encode(Image.new("RGB",(80,80),"red"))).decode())
+    page.route("**/me/photo/student/settings",lambda r: serve(r) if r.request.method=="OPTIONS"
+        else r.fulfill(json=settings,headers={"Access-Control-Allow-Origin":"*"}))
+    page.reload()
+    expect(page.locator(".legacy-photos img")).to_have_count(2)
+    page.get_by_text("Use tutor photo for both").click()
+    expect(page.get_by_text("Save privately")).to_be_enabled()
+    page.locator(".photo").get_by_text("Cancel",exact=True).click()
+    assert len(writes)==2
+    page.get_by_text("Use student photo for both").click()
+    page.get_by_text("Save privately").click()
+    expect(page.locator(".photo [role=status]")).to_have_text("Sharing updated.")
+    assert writes[-1].headers["x-photo-source"]=="student"
+    assert writes[-1].headers["x-photo-visibility"]=="private"
+    assert not writes[-1].post_data_buffer
+    print("Local photo preparation, consent, rejection, orientation, metadata and retry passed")
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     page = browser.new_page()
@@ -138,6 +236,7 @@ with sync_playwright() as pw:
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
     expect(page).to_have_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
+    check_photo_upload(page)
     photo_reads.clear()
     with page.expect_response(lambda r: r.url.endswith("/photos/tutors/synthetic") and r.status==204):
         page.goto(origin+"/student/requests")

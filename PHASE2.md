@@ -4,9 +4,9 @@ TutorLink opens in light mode and remembers the visitor's choice on the current 
 
 ## Optional photos
 
-Choosing a file shows a local preview. Publishing a tutor photo or sharing a student photo takes a separate action for each role. The student audience covers all pending and accepted requests, including those already open. Removing the photo revokes future reads. Previously viewed copies cannot be recalled.
+Choosing a file opens a local crop editor. The square preview stays on this device until save. Both profiles show the same image to its owner. Each new crop starts private and lists who will see it before save. Sharing on a public tutor listing and sharing with tutors on active requests are independent choices. The student audience covers all pending and accepted requests, including those already open. Removing the photo revokes future reads. Previously viewed copies cannot be recalled.
 
-The API re-encodes a still JPG or PNG as a square 320px JPEG without the original metadata. It stores just the thumbnail in a restricted Supabase table. This keeps replacement atomic and avoids issuing reusable storage links. The database limits each thumbnail to 128 KiB encoded. Monitor database usage before scaling. Clients use the API for all photo access.
+The browser prepares a square JPEG up to 1024px. The API independently validates its input and re-encodes a still JPG or PNG as a square 320px JPEG without the original metadata. Only thumbnails are stored. Private saves use a restricted table. Sharing places the same thumbnail in each selected audience row atomically. The server checks the revision when saving, so stale tabs must reload. Existing distinct photos remain visible to their original audiences until the owner makes an explicit choice. This keeps replacement atomic and avoids issuing reusable storage links. The database limits each thumbnail to 128 KiB encoded. Monitor database usage before scaling. Clients use the API for all photo access.
 
 ## Review checks
 
@@ -16,6 +16,6 @@ The API re-encodes a still JPG or PNG as a square 320px JPEG without the origina
 
 ## Release after separate approval
 
-1. Review the exact diff and confirm the target and existing Phase 1 schema. Apply only 20261227200000_profile_photos.sql, once. Keep staging-specific roles and fixtures out of production.
-2. Check table and view permissions before rolling out the API and web builds. Keep review settings isolated. Check the public directory, initials fallback, course search and both themes.
-3. If needed, revert the web and API builds to Phase 1. Leave the restricted table and permissions in place. Never publish stored images to recover a failed rollout.
+1. Review the exact diff and confirm the target and existing Phase 1 schema. The baseline photo migration is 20261227200000_profile_photos.sql. For the shared photo update, apply only 20261228060000_shared_profile_photo.sql once on that baseline. Keep staging-specific roles and fixtures out of production.
+2. Confirm the private table, owner view and update function are inaccessible to browser roles. Deploy the API before the web build. Older tabs must reload before editing. Keep review settings isolated. Check the public directory, initials fallback, course search and both themes.
+3. If needed, pause editing, keep restricted storage and grants intact and roll forward. Do not enable legacy photo writes alongside the shared editor. Never publish stored images to recover a failed rollout.
