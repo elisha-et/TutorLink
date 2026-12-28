@@ -51,37 +51,29 @@ function inspect(data) {
   throw new PhotoError(unreadable);
 }
 
-export async function preparePhoto(file) {
+export async function decodePhoto(file) {
   if (file.size > MAX_BYTES) throw new PhotoError("Choose a JPG or PNG up to 25 MB.");
   const type = inspect(new DataView(await file.arrayBuffer()));
   const url = URL.createObjectURL(file.slice(0, file.size, type));
   const image = new Image();
-  const canvas = document.createElement("canvas");
   try {
     image.src = url;
-    // Decode in display orientation, including the camera's EXIF rotation.
     await image.decode();
-    const {naturalWidth: w, naturalHeight: h} = image;
-    checkSize(w, h);
-    const side = Math.min(w, h);
-    const edge = Math.min(1024, side);
-    canvas.width = canvas.height = edge;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new PhotoError("Couldn’t prepare this photo. Try a smaller copy.");
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, edge, edge);
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(image, (w-side)/2, (h-side)/2, side, side, 0, 0, edge, edge);
-    const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
-    if (!jpeg?.size || jpeg.type !== "image/jpeg" || jpeg.size > 3 * 1024 * 1024) {
-      throw new PhotoError("Couldn’t prepare this photo. Try a smaller copy.");
-    }
-    return jpeg;
+    checkSize(image.naturalWidth, image.naturalHeight);
+    return image;
   } catch (error) {
     if (error instanceof PhotoError) throw error;
     throw new PhotoError(unreadable);
   } finally {
     URL.revokeObjectURL(url);
-    canvas.width = canvas.height = 0;
   }
+}
+
+// Encode the exact square shown in the editor, without the source metadata.
+export async function encodePhoto(canvas) {
+  const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.92));
+  if (!jpeg?.size || jpeg.type !== "image/jpeg" || jpeg.size > 3 * 1024 * 1024) {
+    throw new PhotoError("Couldn’t prepare this photo. Try a smaller copy.");
+  }
+  return jpeg;
 }

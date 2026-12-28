@@ -90,7 +90,7 @@ input::placeholder,textarea::placeholder { color:var(--muted); opacity:1 }
 .intro { flex-wrap:nowrap }
 .intro>div { min-width:0; flex:1 }
 .intro .avatar,.photo .avatar { width:108px; flex-shrink:0 }
-.photo { display:flex; align-items:center; gap:23px; margin-bottom:22px }
+.photo { margin-bottom:22px }
 .photo h2 small { font:400 14px "DM Sans Variable"; margin-left:5px }
 .photo p { font-size:15px }
 .photo .actions,.request .actions,.empty .actions { margin-top:13px }
@@ -178,7 +178,6 @@ input::placeholder,textarea::placeholder { color:var(--muted); opacity:1 }
   .avatar { font-size:34px }
   .identity p { font-size:14px }
   .filters { grid-template-columns:1fr }
-  .photo { align-items:flex-start; flex-direction:column }
   .photo .avatar,.intro .avatar { width:80px }
   .request .avatar { width:42px; font-size:21px }
   .request .intro { flex-wrap:wrap }
@@ -263,4 +262,29 @@ nav [aria-current] {color:var(--accent);text-decoration:underline;text-underline
   .brand {font-size:19px}
   .tools {gap:3px;font-size:13px}
   .tools .btn {padding:6px}
+}
+
+.photo-head,.legacy-photos>div,.sharing>div { display:flex; align-items:center; gap:18px }
+.photo-controls { min-width:0; margin:0; padding:0; border:0 }
+.photo-controls legend { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%) }
+.photo-controls h3 { margin:24px 0 12px }
+.photo-controls label { display:flex; gap:10px; align-items:center; margin-block:12px; font-size:15px }
+.photo-controls input[type=checkbox] { width:19px; height:19px; flex-shrink:0; margin:0; accent-color:var(--accent) }
+.photo-controls .link,.photo-controls small { font-size:14px }
+.photo [role=status]:not(:empty) { margin-top:14px; color:var(--muted); font-size:14px }
+.crop-editor { display:grid; grid-template-columns:minmax(0,1fr) minmax(180px,1fr); gap:24px; margin-top:20px; align-items:center }
+.crop-editor canvas,.chosen-photo { width:100%; max-width:320px; aspect-ratio:1; border-radius:10px; display:block; background:white }
+.crop-editor canvas { cursor:grab; touch-action:none; user-select:none }
+.crop-editor canvas:active { cursor:grabbing }
+.crop-editor label { display:grid; gap:3px; font-weight:600; font-size:14px }
+.crop-editor input { width:100%; height:30px; margin:0; accent-color:var(--accent) }
+.legacy-photos img { width:56px; border-radius:8px }
+.legacy-photos>div,.chosen-photo { margin-top:14px }
+.sharing>div { justify-content:space-between; border-top:1px solid var(--border); margin-top:17px; padding-top:17px; font-size:15px }
+@media(max-width:630px){
+  .crop-editor { grid-template-columns:minmax(0,1fr); gap:10px }
+  .crop-editor canvas { margin:auto }
+  .photo-head,.sharing>div { flex-direction:column; align-items:flex-start; gap:8px }
+  .photo-controls .actions { gap:14px }
+  .photo-controls button { min-height:36px }
 }

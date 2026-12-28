@@ -20,7 +20,7 @@ import uuid
 import io
 import time
 import httpx
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Literal
 from fastapi import Request, Response
 from starlette.concurrency import run_in_threadpool
@@ -196,27 +196,39 @@ def catalog():
 FIELDS = "id,name,bio,availability,course_codes,legacy,verified_codes"
 
 
+def viewer_id(response: Response, authorization: Optional[str] = Header(None)):
+    # Personalized results must not be reused across sessions.
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Vary"] = "Authorization"
+    return None if authorization is None else get_current_user(authorization)["sub"]
+
+
 @app.get("/tutors/search")
 def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
-                  availability: Optional[str] = None, verified_only: bool = False):
+                  availability: Optional[str] = None, verified_only: bool = False,
+                  viewer: Optional[str] = Depends(viewer_id)):
     term = (course or subject or "").strip()
     when = (availability or "").strip().lower()
     try:
         query = supabase.table("course_tutors").select(FIELDS)
+        if viewer:
+            query = query.neq("id", viewer)
         if canonical(term):
             query = query.contains("course_codes", [canonical(term)])
         rows = query.execute().data
         return [t for t in map(public_tutor, rows)
-                if matches(t, term, verified_only)
+                if t["tutor_id"] != viewer and matches(t, term, verified_only)
                 and (not when or any(when in slot.lower() for slot in t["availability"] if slot))]
     except Exception:
         raise HTTPException(503, "Tutor search unavailable. Please retry.")
 
 
 @app.get("/tutors/{tutor_id}")
-def get_tutor(tutor_id: str):
+def get_tutor(tutor_id: str, viewer: Optional[str] = Depends(viewer_id)):
     try:
         row = supabase.table("course_tutors").select(FIELDS).eq("id", tutor_id).single().execute().data
+        if row["id"] == viewer:
+            raise HTTPException(404, "Tutor not found")
         return public_tutor(row)
     except Exception:
         raise HTTPException(404, "Tutor not found")
@@ -581,8 +593,10 @@ def create_help_request(
             detail="You need the student role to create help requests. Add it from your profile settings."
         )
     
+    if str(body.tutor_id) == student_id:
+        raise HTTPException(400, "Choose another tutor")
     rows = supabase.table("course_tutors").select(FIELDS).eq("id", str(body.tutor_id)).execute().data
-    if str(body.tutor_id) == student_id or not rows:
+    if not rows:
         raise HTTPException(400, "Choose another tutor")
     tutor = public_tutor(rows[0])
     code = None
@@ -861,40 +875,81 @@ def request_photo(req_id: uuid.UUID, current_user: dict = Depends(get_current_us
 
 def photo_owner(audience: Literal["student","tutor"], current_user: dict = Depends(get_current_user)):
     uid = current_user["sub"]
-    if not user_has_role(uid, audience):
+    roles = get_user_roles(uid)
+    if audience not in roles:
         raise HTTPException(403, "Profile role required")
-    return {"owner_id": uid, "audience": audience}
+    return {"owner_id": uid, "audience": audience, "roles": roles}
+
+
+def owner_state(owner):
+    try:
+        rows = (supabase.table("owner_photo_state").select("private,student,tutor,revision")
+                .eq("owner_id", owner["owner_id"]).limit(1).execute().data)
+        return rows[0] if rows else {"private": None, "student": None, "tutor": None, "revision": "empty"}
+    except Exception:
+        raise HTTPException(503, "Could not load your photo settings.") from None
+
+
+@app.get("/me/photo/{audience}/settings")
+def photo_settings(response: Response, owner: dict = Depends(photo_owner)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return owner_state(owner)
 
 
 @app.get("/me/photo/{audience}")
 def own_photo(owner: dict = Depends(photo_owner)):
-    return photo_result(supabase.table("profile_photos").select("jpeg").eq("owner_id", owner["owner_id"]).eq("audience", owner["audience"]))
+    state = owner_state(owner)
+    image = state[owner["audience"]] or state["private"] or state["tutor"] or state["student"]
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if not image:
+        return Response(status_code=204, headers=headers)
+    return Response(base64.b64decode(image, validate=True), media_type="image/jpeg", headers=headers)
+
+
+def commit_photo(owner, revision, source, visibility, picture=None):
+    if not revision:
+        raise HTTPException(409, "Reload your profile before changing the photo.")
+    params = {
+        "p_owner": owner["owner_id"], "p_revision": revision,
+        "p_source": source, "p_picture": picture,
+        "p_student": visibility in ("student", "both"),
+        "p_tutor": visibility in ("tutor", "both"),
+    }
+    try:
+        updated = supabase.rpc("set_profile_photo", params).execute().data
+    except Exception:
+        raise HTTPException(503, "Could not update your photo. Please try again.") from None
+    if updated is not True:
+        raise HTTPException(409, "Your photo settings changed. Reload before saving again.")
+    return Response(status_code=204)
 
 
 @app.put("/me/photo/{audience}", status_code=204)
 async def save_photo(request: Request, owner: dict = Depends(photo_owner)):
-    if request.headers.get("x-share-photo") != owner["audience"]:
-        raise HTTPException(400, "Confirm who can see this photo.")
+    visibility = request.headers.get("x-photo-visibility")
+    source = request.headers.get("x-photo-source")
+    revision = request.headers.get("x-photo-revision")
+    if not revision:
+        raise HTTPException(409, "Reload your profile to review who can see your photo.")
+    if visibility not in ("private", "student", "tutor", "both") or source not in ("upload", "private", "student", "tutor"):
+        raise HTTPException(400, "Choose the photo and who can see it.")
+    for role in ("student", "tutor"):
+        if visibility in (role,"both") and role not in owner["roles"]:
+            raise HTTPException(403, "Profile role required")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_BYTES:
             raise HTTPException(413, "Choose a photo smaller than 3 MB.")
         data.extend(chunk)
-    image = await run_in_threadpool(thumbnail, data, request.headers.get("content-type"))
-    try:
-        supabase.table("profile_photos").upsert({
-            **owner, "jpeg": base64.b64encode(image).decode("ascii"),
-            "shared_at": datetime.now(timezone.utc).isoformat(),
-        }).execute()
-    except Exception:
-        raise HTTPException(503, "Could not save your photo.") from None
-    return Response(status_code=204)
+    picture = None
+    if source == "upload":
+        image = await run_in_threadpool(thumbnail, data, request.headers.get("content-type"))
+        picture = base64.b64encode(image).decode("ascii")
+    elif data:
+        raise HTTPException(400, "Choose one photo source.")
+    return await run_in_threadpool(commit_photo, owner, revision, source, visibility, picture)
 
 
 @app.delete("/me/photo/{audience}", status_code=204)
-def remove_photo(owner: dict = Depends(photo_owner)):
-    try:
-        supabase.table("profile_photos").delete().eq("owner_id", owner["owner_id"]).eq("audience", owner["audience"]).execute()
-    except Exception:
-        raise HTTPException(503, "Could not remove your photo.") from None
-    return Response(status_code=204)
+def remove_photo(request: Request, owner: dict = Depends(photo_owner)):
+    return commit_photo(owner, request.headers.get("x-photo-revision"), "remove", "private")

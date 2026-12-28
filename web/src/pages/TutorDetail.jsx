@@ -3,18 +3,25 @@ import {useLocation,Link,useParams} from "react-router-dom";
 import {ArrowLeft,ArrowRight} from "lucide-react";
 import {Avatar} from "../components/Photo";
 import {CourseList} from "../components/Courses";
+import {useAuth} from "../auth";
 import {getTutor} from "../api";
 
 export default function TutorDetail(){
+  const {user,loading}=useAuth();
   const {tutor_id}=useParams();
   const {search}=useLocation();
   const [tutor,setTutor]=useState(null);
   const [error,setError]=useState(false);
   useEffect(()=>{
+    if(loading||user?.id===tutor_id)return;
+    setError(false);setTutor(null);
     let live=true;
     getTutor(tutor_id).then(t=>{if(live)setTutor(t);}).catch(()=>{if(live)setError(true);});
     return ()=>{live=false;};
-  },[tutor_id]);
+  },[tutor_id,loading,user?.id]);
+  if(loading)return <p role="status">Loading…</p>;
+  if(user && (user.id===tutor_id||user.id===tutor?.tutor_id))return <div className="page-shell">
+    <p>Choose another tutor to request help.</p><Link className="link" to="/browse">Browse tutors</Link></div>;
   const params=new URLSearchParams(search);
   params.set("tutor_id",tutor_id);
   const code=tutor?.courses?.find(c=>c.code.replace(" ","")===params.get("q")?.toUpperCase().replace(/[\s-]/g,""))?.code;
