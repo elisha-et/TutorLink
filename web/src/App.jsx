@@ -1,3 +1,5 @@
+import {pilot} from "./lib/supabase";
+import {MicrosoftReturn} from "./components/Microsoft";
 import Availability from "./pages/Availability";
 import "./schedule.css";
 // src/App.jsx
@@ -33,6 +35,7 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/browse" element={<BrowseTutors />} />
         <Route path="/tutors/:tutor_id" element={<TutorDetail />} />
+        {pilot&&<Route path="/auth/microsoft/return" element={<MicrosoftReturn/>}/>}
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/verify-email" element={<VerifyEmail />} />

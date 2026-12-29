@@ -14,6 +14,7 @@ const recoveryHash = window.location.pathname === '/reset-password'
   ? new URLSearchParams(window.location.hash.slice(1)) : null
 export const supabase = supabaseUrl && supabaseAnonKey 
   ? createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { detectSessionInUrl: window.location.pathname !== '/auth/microsoft/return' },
       global: { headers: { 'X-Client-Info': 'tutorlink-web/2' } },
     })
   : null
@@ -38,3 +39,9 @@ async function recover() {
 }
 
 export const recoveryUser = recover().catch(() => null)
+
+
+export const pilot=import.meta.env.VITE_MICROSOFT_PILOT==="true" &&
+  import.meta.env.VITE_REVIEW_MODE==="true" &&
+  supabaseUrl==="https://cvxwhrsmvsyowyyhpppf.supabase.co" &&
+  import.meta.env.VITE_API_URL==="https://tutorlink-review-yyhpppf.onrender.com";

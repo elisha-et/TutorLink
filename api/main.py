@@ -8,6 +8,7 @@
 # Note: Auth is handled by Supabase, not this API
 
 import scheduling as sched
+import microsoft_pilot
 from datetime import date
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File
 from fastapi.responses import FileResponse
@@ -116,6 +117,9 @@ def get_current_user(authorization: str = Header(None)) -> dict:
     ):
         raise HTTPException(403, "Confirmed Howard email required")
     return {"sub": user.id, "email": user.email}
+
+
+app.include_router(microsoft_pilot.routes(lambda: supabase, get_current_user))
 
 
 # ---------------------------
