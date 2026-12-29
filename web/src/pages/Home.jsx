@@ -47,9 +47,9 @@ export default function Home(){
     return <div className="wide dashboard">
       <h1>{tutor?"Tutor":"Student"} Dashboard</h1>
       <p className="greeting">Welcome back{firstName&&<>, <em>{firstName}</em></>}.</p>
-      <div className={tutor?"desk":"student-desk"}>
-        <Requests role={role} compact key={role+user.id}/>
-        {tutor&&<div><Link className="btn" to="/tutor/availability">Edit availability</Link><TutorSetup key={user.id} user={user}/></div>}
+      <div className="dashboard-content">
+        <Requests role={role} compact key={user.id+role}/>
+        {tutor&&<div className="profile-summary"><TutorSetup key={user.id} user={user}/></div>}
       </div>
     </div>;
   }

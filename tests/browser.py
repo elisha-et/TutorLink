@@ -72,7 +72,7 @@ def check_photo_upload(page):
             return serve(route)
         headers = {"Access-Control-Allow-Origin":"*"}
         if route.request.url.endswith("/settings"):
-            return route.fulfill(json={"student":None,"tutor":None,"private":None,"revision":"empty"},headers=headers)
+            return route.fulfill(json={"mode":"private","picture":None,"revision":"empty"},headers=headers)
         if route.request.method == "PUT":
             writes.append(route.request)
             if len(writes) == 1:
@@ -126,7 +126,7 @@ def check_photo_upload(page):
     page.get_by_text("Reset crop").click()
     expect(page.get_by_label("Zoom",exact=True)).to_have_value("1")
     assert not page.get_by_role("checkbox").first.is_checked()
-    page.get_by_label("Tutors on my pending and accepted requests").check()
+    page.get_by_label("Share my photo with tutors I request help from").check()
     assert not writes
     share.click()
     expect(status).to_contain_text("Could not save your photo.")
@@ -134,7 +134,7 @@ def check_photo_upload(page):
     expect(page.locator(".photo [role=status]")).to_have_text("Photo saved.")
     assert len(writes)==2 and writes[0].post_data_buffer == writes[1].post_data_buffer
     req = writes[1]
-    assert req.headers["content-type"]=="image/jpeg" and req.headers["x-photo-visibility"]=="student"
+    assert req.headers["content-type"]=="image/jpeg" and req.headers["x-photo-visibility"]=="requests" and req.headers["x-photo-replace"]=="both-profiles"
     assert len(req.post_data_buffer) < 3*1024*1024 and b"private-fixture" not in req.post_data_buffer
     with Image.open(BytesIO(req.post_data_buffer)) as result:
         assert result.format=="JPEG" and result.size==(1024,1024)
@@ -142,21 +142,22 @@ def check_photo_upload(page):
     # A legacy pair needs a deliberate choice. Loading, choosing and
     # cancelling must not overwrite either image or carry over publication.
     import base64
-    settings=dict(revision="legacy",private=None,
-      student=base64.b64encode(encode(Image.new("RGB",(80,80),"blue"))).decode(),
-      tutor=base64.b64encode(encode(Image.new("RGB",(80,80),"red"))).decode())
+    settings=dict(revision="legacy",mode="requests",different=True,replacement_audience="public",
+      picture=base64.b64encode(encode(Image.new("RGB",(80,80),"blue"))).decode())
     page.route("**/me/photo/student/settings",lambda r: serve(r) if r.request.method=="OPTIONS"
         else r.fulfill(json=settings,headers={"Access-Control-Allow-Origin":"*"}))
     page.reload()
-    expect(page.locator(".legacy-photos img")).to_have_count(2)
-    page.get_by_text("Use tutor photo for both").click()
-    expect(page.get_by_text("Save privately")).to_be_enabled()
-    page.locator(".photo").get_by_text("Cancel",exact=True).click()
+    panel=page.locator(".photo")
+    expect(panel).to_contain_text("two different photos")
+    assert not panel.get_by_role("radio").count()
+    panel.get_by_text("Edit crop").click()
+    expect(panel).to_contain_text("will also be public")
+    panel.get_by_text("Cancel",exact=True).click()
     assert len(writes)==2
-    page.get_by_text("Use student photo for both").click()
-    page.get_by_text("Save privately").click()
-    expect(page.locator(".photo [role=status]")).to_have_text("Sharing updated.")
-    assert writes[-1].headers["x-photo-source"]=="student"
+    panel.get_by_role("checkbox").uncheck()
+    panel.get_by_text("Save privately").click()
+    expect(panel.locator("[role=status]")).to_have_text("Sharing updated.")
+    assert writes[-1].headers["x-photo-source"]=="saved"
     assert writes[-1].headers["x-photo-visibility"]=="private"
     assert not writes[-1].post_data_buffer
     print("Local photo preparation, consent, rejection, orientation, metadata and retry passed")
@@ -246,7 +247,7 @@ def check_new_role(browser, first, choice):
             return route.fulfill(json=row if "object" in req.headers.get("accept","") else [row],headers=headers)
         if path.startswith("/me/photo/"):
             if req.method=="GET":
-                return route.fulfill(json=photos,headers=headers)
+                return route.fulfill(json=dict(picture=photos[first],mode="private",revision="old"),headers=headers)
             writes.append(req)
             photos[second]=saved
             return route.fulfill(status=204,headers=headers)
@@ -274,12 +275,80 @@ def check_new_role(browser, first, choice):
             panel.get_by_text("Change photo").wait_for()
             assert not writes and not panel.locator(".photo-offer").count()
         else:
+            if second=="tutor":
+                expect(panel.get_by_role("radio")).to_have_count(3)
+                assert not panel.get_by_role("checkbox").count()
+                panel.get_by_role("radio",name="Public",exact=False).first.check()
+            else:
+                assert not panel.get_by_role("radio").count()
+                panel.get_by_role("checkbox").check()
             panel.get_by_text("Publish publicly" if second=="tutor" else "Share with my tutors",exact=True).click()
             panel.get_by_text("Sharing updated.").wait_for()
             assert len(writes)==1 and not writes[0].post_data_buffer
-            assert writes[0].headers["x-photo-source"]==first
-            assert writes[0].headers["x-photo-visibility"]=="both"
+            assert writes[0].headers["x-photo-source"]=="saved"
+            assert writes[0].headers["x-photo-visibility"]==("public" if second=="tutor" else "requests")
     p.close()
+
+
+def check_calendar(browser,role,width):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    p=browser.new_page(viewport={"width":width,"height":860},has_touch=True,is_mobile=width<500,timezone_id="Asia/Tokyo")
+    p.set_default_timeout(8000)
+    start=datetime.now(ZoneInfo("America/New_York")).replace(hour=10,minute=0,second=0,microsecond=0)+timedelta(days=3)
+    def item(i,hour,status="accepted"):
+        instant=start.replace(hour=hour)
+        return dict(id=str(i),subject="Course "+str(i),course_code="MATH "+str(i),status=status,
+                    tutor_id="t",student_id="s",student_name="Student Sample",tutor_name="Tutor Sample",
+                    booking=dict(start=instant.isoformat(),minutes=60,revision=1))
+    second=item(2,21)
+    second["booking"]["proposal"]=dict(start=(start+timedelta(days=2)).isoformat(),minutes=60,
+        by="tutor" if role=="student" else "student")
+    data=[second,item(3,16,"pending"),item(4,13,"closed"),item(1,10)]
+    def handler(route):
+        req=route.request
+        path=urlparse(req.url).path
+        headers={"Access-Control-Allow-Origin":"*"}
+        if req.method=="OPTIONS":return serve(route)
+        if path=="/rest/v1/profiles":
+            return route.fulfill(json=[dict(id="student",roles=[role],active_role=role,name="Sample")],headers=headers)
+        if path=="/rest/v1/tutor_profiles":
+            if req.method=="POST":return route.fulfill(status=204,headers=headers)
+            return route.fulfill(json=[dict(course_codes=["MATH 156"],bio="Tutor")],headers=headers)
+        if path=="/help-requests":
+            assert parse_qs(urlparse(req.url).query)["as_role"]==[role]
+            return route.fulfill(json=data,headers=headers)
+        if path=="/availability":return route.fulfill(json=dict(week=[[]]*7,revision=0),headers=headers)
+        if path.endswith(("/tutor-photo","/photo")):
+            assert path.endswith("/tutor-photo" if role=="student" else "/photo")
+            return route.fulfill(status=204,headers=headers)
+        return serve(route)
+    p.route("**/*",handler)
+    p.goto(origin+"/login")
+    p.locator("input[type=email]").fill(account["email"])
+    p.locator("input[type=password]").fill("synthetic-test")
+    p.locator("input[type=password]").press("Enter")
+    day=p.locator(".day-plan")
+    expect(day.locator("summary strong")).to_have_text(["MATH 1","MATH 2"])
+    expect(day.locator("time")).to_have_text(["10:00 AM · 60 min","9:00 PM · 60 min"])
+    expect(day).to_contain_text("Student Sample" if role=="tutor" else "Tutor Sample")
+    expect(p.locator(".dates .marked")).to_have_count(1)
+    expect(p.locator(".attention summary")).to_have_count(2 if role=="tutor" else 1)
+    p.locator(".dates .marked").press("ArrowRight")
+    expect(day).to_contain_text("No confirmed sessions")
+    p.get_by_role("button",name="Next month").click()
+    expect(p.locator(".dates .marked")).to_have_count(0)
+    p.get_by_role("button",name="Previous month").click()
+    p.locator(".dates .marked").tap()
+    p.locator(".attention summary").first.click()
+    p.get_by_text("Review in calendar").click()
+    expect(day.get_by_text("Approve new time")).to_be_visible()
+    expect(day.get_by_text("Download .ics").last).to_be_visible()
+    for theme in ["dark","light"]:
+        p.get_by_role("button",name="Use "+theme+" mode").click()
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    p.close()
+    print("Calendar role, times, confirmed revision, attention and keyboard passed",role,width)
 
 
 def check_guide(page, *, mobile=False, keyboard=False, smooth=True):
@@ -312,6 +381,8 @@ def check_guide(page, *, mobile=False, keyboard=False, smooth=True):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    for role in ("student","tutor"):
+        for width in (375,1360):check_calendar(browser,role,width)
     check_availability_setup(browser)
     for first in ("student","tutor"):
         for choice in ("skip","share","none"):
@@ -440,7 +511,7 @@ with sync_playwright() as pw:
     page.locator("nav").get_by_text("Dashboard").click()
     expect(page.get_by_role("heading",name="Student Dashboard")).to_be_visible()
     expect(page.locator("nav [aria-current=page]")).to_have_text("Dashboard")
-    expect(page.locator(".request-group h3").first).to_contain_text("Closed")
+    expect(page.locator(".day-plan")).to_contain_text("No confirmed sessions")
     assert page.locator(".dashboard a[href='/browse']").count()==0
     page.route("**/help-requests?*",lambda r:serve(r) if r.request.method=="OPTIONS" else r.fulfill(json=[],headers={"Access-Control-Allow-Origin":"*"}))
     page.reload()

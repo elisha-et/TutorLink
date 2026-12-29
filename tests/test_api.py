@@ -172,14 +172,14 @@ def test_photo_consent_and_identity(db):
     from PIL import Image
     import io
     path="/me/photo/student?owner_id=other"
-    headers={"content-type":"image/png","x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"student"}
+    headers={"content-type":"image/png","x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"requests","x-photo-replace":"both-profiles"}
     data=photo_bytes()
     assert TestClient(main.app).put(path,content=data,headers=headers).status_code==401
     assert client.put(path,content=data).status_code==409
     assert client.put(path,content=data,headers={**headers,"x-photo-visibility":"invalid"}).status_code==400
     assert client.put(path,content=data,headers=headers).status_code==204
     row=db.rpc.call_args.args[1]
-    assert row["p_owner"]=="t" and row["p_student"] and not row["p_tutor"]
+    assert row["p_owner"]=="t" and row["p_role"]=="student" and row["p_mode"]=="requests"
     result=base64.b64decode(row["p_picture"])
     assert b"hidden" not in result and Image.open(io.BytesIO(result)).size==(320,320)
     assert client.delete(path,headers=headers).status_code==204
@@ -188,7 +188,7 @@ def test_photo_consent_and_identity(db):
 
 
 def test_invalid_photo(db,monkeypatch):
-    headers={"content-type":"image/png","x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"tutor"}
+    headers={"content-type":"image/png","x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"public","x-photo-replace":"both-profiles"}
     for data,status in [(b"bad",422),(photo_bytes("JPEG"),422),(photo_bytes(side=16),422),(b"x"*(main.MAX_BYTES+1),413)]:
         assert client.put("/me/photo/tutor",content=data,headers=headers).status_code==status
     db.rpc.assert_not_called()
@@ -254,7 +254,7 @@ def test_still_photo_metadata_and_orientation(db, fmt, mime):
     profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
     src = BytesIO()
     original.save(src, fmt, exif=exif, icc_profile=profile, progressive=True)
-    headers = {"content-type":mime, "x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"tutor"}
+    headers = {"content-type":mime, "x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"public","x-photo-replace":"both-profiles"}
     assert client.put("/me/photo/tutor", content=src.getvalue(), headers=headers).status_code == 204
     stored = base64.b64decode(db.rpc.call_args.args[1]["p_picture"])
     with Image.open(BytesIO(stored)) as result:
@@ -267,7 +267,7 @@ def test_still_photo_metadata_and_orientation(db, fmt, mime):
 def test_photo_boundaries_and_animated_png(db):
     from io import BytesIO
     from PIL import Image
-    headers = {"content-type":"image/jpeg", "x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"student"}
+    headers = {"content-type":"image/jpeg", "x-photo-revision":"empty","x-photo-source":"upload","x-photo-visibility":"requests","x-photo-replace":"both-profiles"}
     for size, expected in [((64,64),204), ((63,64),422), ((6000,64),204), ((6001,64),422),
                            ((4000,4000),204), ((4001,4000),422)]:
         buf = BytesIO()
@@ -288,21 +288,24 @@ def test_photo_boundaries_and_animated_png(db):
 def test_photo_settings_and_consent(db,monkeypatch):
     path="/me/photo/student"
     assert TestClient(main.app).get(path+"/settings").status_code==401
-    db.table().select().eq().limit().execute().data=[dict(student="YQ==", tutor=None,private=None,revision="old")]
+    db.table().select().eq().limit().execute().data=[dict(student="YQ==", tutor=None,private=None,revision="old",student_shared=True,tutor_mode="private")]
     result=client.get(path+"/settings?owner_id=other")
-    assert result.json()["student"]=="YQ==" and "no-store" in result.headers["cache-control"]
+    assert result.json()["picture"]=="YQ==" and "no-store" in result.headers["cache-control"]
     db.table().select().eq.assert_called_with("owner_id","t")
     assert client.get("/me/photo/tutor").content==b"a"
-    headers={"x-photo-revision":"old","x-photo-source":"student","x-photo-visibility":"both"}
+    headers={"x-photo-revision":"old","x-photo-source":"saved","x-photo-visibility":"public"}
     monkeypatch.setattr(main,"get_user_roles",lambda _: ["student"])
     assert client.put(path,headers=headers).status_code==403
     assert client.get("/me/photo/tutor/settings").status_code==403
     assert client.put(path,headers={**headers,"x-photo-visibility":"private"},content=b"bad").status_code==400
     db.rpc.assert_not_called()
     monkeypatch.setattr(main,"get_user_roles",lambda _: ["student","tutor"])
+    assert client.put(path,headers=headers).status_code==403
+    assert client.put(path,headers={**headers,"x-photo-visibility":"both"}).status_code==400
+    headers["x-photo-visibility"]="requests"
     assert client.put(path,headers=headers).status_code==204
     params=db.rpc.call_args.args[1]
-    assert params["p_picture"] is None and params["p_student"] and params["p_tutor"]
+    assert params["p_picture"] is None and params["p_mode"]=="requests" and params["p_role"]=="student"
     db.rpc.return_value.execute.return_value.data=False
     assert client.put(path,headers=headers).status_code==409
     assert client.delete(path,headers=headers).status_code==409
@@ -395,3 +398,24 @@ def test_calendar_disconnect(db):
     with pytest.raises(HTTPException) as exc:
         action(db, "t", "accept", {"revision":1})
     assert exc.value.status_code == 503 and db.rpc.call_count == 1
+
+def test_request_only_tutor_photo(db,monkeypatch):
+    key = "00000000-0000-4000-8000-000000000001"
+    path = f"/help-requests/{key}/tutor-photo"
+    assert TestClient(main.app).get(path).status_code==401
+    monkeypatch.setattr(main,"get_user_roles",lambda _: ["tutor"])
+    assert client.get(path).status_code==403
+    monkeypatch.setattr(main,"get_user_roles",lambda _: ["student","tutor"])
+    rows = db.table().select().eq().eq().limit().execute()
+    rows.data=[]
+    assert client.get(path).status_code==204
+    rows.data=[{"jpeg":"YQ=="}]
+    r=client.get(path+"?student_id=other")
+    assert r.content==b"a" and "no-store" in r.headers["cache-control"] and "Authorization" in r.headers["vary"]
+    db.table.assert_called_with("request_tutor_photos")
+    db.table().select().eq.assert_called_with("request_id",key)
+    db.table().select().eq().eq.assert_called_with("student_id","t")
+    headers={"x-photo-visibility":"requests","x-photo-revision":"r","x-photo-source":"saved"}
+    assert client.put("/me/photo/tutor",headers=headers).status_code==204
+    assert db.rpc.call_args.args[1]["p_role"]=="tutor"
+    assert client.put("/me/photo/tutor",headers={**headers,"x-photo-source":"upload"}).status_code==409

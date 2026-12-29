@@ -1,7 +1,7 @@
 import {useAuth} from "../auth";
 import {useState} from "react";
 import {api,getContactInfo} from "../api";
-import {Avatar} from "./Photo";
+import {PeerAvatar} from "./Photo";
 import SlotPicker from "./SlotPicker";
 import {sessionTime,problem} from "../dates";
 
@@ -53,7 +53,7 @@ export default function SessionCard({row,role,changed}){
   const name=row[peer+"_name"];
   return <article className="request form-card timed">
     <div className="intro">
-      <Avatar name={name} url={student?"/photos/tutors/"+tutorId:active?"/help-requests/"+row.id+"/photo":null}/>
+      <PeerAvatar role={role} row={row} active={active}/>
       <div><small>{student?"Tutor":"Student"} · {name}</small><h3>{row.subject}</h3></div>
       <span className={"status "+row.status}>{label}</span>
     </div>
