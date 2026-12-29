@@ -1,0 +1,30 @@
+.inbox,.inbox-bell { position:relative }
+.inbox-bell span { position:absolute; right:5px; top:6px; width:9px; height:9px; border-radius:50%; background:#df3946; box-shadow:0 0 0 2px var(--bg) }
+.inbox-panel {
+  position:absolute; right:-32px; top:calc(100% + 12px); z-index:60;
+  width:390px; max-height:min(620px,75dvh); display:flex; flex-direction:column;
+  background:var(--card); border:1px solid var(--border); border-radius:18px;
+  box-shadow:0 14px 45px #16081024; padding:14px 0 6px; font-size:14px; overflow:hidden
+}
+.inbox-heading { display:flex; align-items:center; gap:10px; padding:0 10px 0 20px }
+.inbox-heading h2 { margin-right:auto; font-size:19px }
+.inbox-heading .link { font-size:13px }
+.inbox-panel>small { margin:0 20px 12px; color:var(--muted); font-size:13px }
+.inbox-panel p { padding:18px 20px 24px; color:var(--muted) }
+.inbox-panel ul { list-style:none; margin:0; padding:0; overflow:auto; overscroll-behavior:contain }
+.inbox-panel li { display:flex; align-items:center; padding-right:10px; border-top:1px solid var(--border) }
+.inbox-panel li.unread { background:var(--accent-bg) }
+.inbox-entry { flex:1; padding:14px 12px 14px 20px; text-align:left; display:grid; gap:5px }
+.inbox-entry span { display:flex; justify-content:space-between; gap:6px; font-size:12px; color:var(--muted) }
+.unread .inbox-entry b { color:var(--accent) }
+.inbox-entry strong { font-size:15px; letter-spacing:-.015em }
+.inbox-entry small { font-size:13px; color:var(--muted) }
+.inbox-panel button:focus-visible { outline-offset:-3px }
+.request-target { scroll-margin:20px; outline:2px solid var(--accent); outline-offset:4px; border-radius:18px }
+@media(max-width:620px) {
+  .inbox { position:static }
+  .inbox-panel { width:auto; left:0; right:0; top:100%; max-height:calc(100dvh - 125px) }
+  .inbox-panel .icon { width:40px; height:40px }
+  .inbox-heading { gap:5px; padding-left:14px }
+  .inbox-entry { padding-left:14px }
+}

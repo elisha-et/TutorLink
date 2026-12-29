@@ -419,3 +419,26 @@ def test_request_only_tutor_photo(db,monkeypatch):
     assert client.put("/me/photo/tutor",headers=headers).status_code==204
     assert db.rpc.call_args.args[1]["p_role"]=="tutor"
     assert client.put("/me/photo/tutor",headers={**headers,"x-photo-source":"upload"}).status_code==409
+
+
+def test_inbox(db):
+    url = "/notifications"
+    notification = "00000000-0000-4000-8000-000000000001"
+    change = {"action": "read", "ids": [notification]}
+    assert TestClient(main.app).get(url).status_code == 401
+    assert TestClient(main.app).post(url, json=change).status_code == 401
+    db.rpc.return_value.execute.return_value.data = []
+    res = client.get(url)
+    assert res.json() == [] and "no-store" in res.headers["cache-control"]
+    db.rpc.assert_called_with("notification_inbox", dict(actor="t", action="list", ids=[]))
+    for bad in [dict(actor="s"), dict(role="student"), dict(action="create"),
+                dict(ids=[]), dict(ids=["bad"]), dict(ids=[notification]*101)]:
+        assert client.post(url, json={**change, **bad}).status_code == 422
+    for action in ("read", "dismiss"):
+        assert client.post(url, json=dict(change, action=action)).status_code == 200
+        db.rpc.assert_called_with("notification_inbox", dict(actor="t", action=action, ids=[notification]))
+    db.rpc.return_value.execute.return_value.data = {"missing": True}
+    assert client.post(url, json=change).status_code == 404
+    db.rpc.side_effect = RuntimeError("private")
+    res = client.get(url)
+    assert res.status_code == 503 and "private" not in res.text
