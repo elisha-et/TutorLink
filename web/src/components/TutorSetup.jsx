@@ -13,7 +13,13 @@ function AvailabilityCheck(){
   const [attempt,retry]=useState(0);
   useEffect(()=>{
     const controller=new AbortController();
-    api.get("/availability",{signal:controller.signal,timeout:30000})
+    const read=()=>api.get("/availability",{signal:controller.signal,timeout:15000});
+    read()
+      .catch(error=>{
+        // Retry one interrupted read. Never retry an authorization failure.
+        if(controller.signal.aborted||(error.response&&error.response.status<500))throw error;
+        return read();
+      })
       .then(({data})=>{
         const valid=Array.isArray(data?.week)&&data.week.length===7&&data.week.every(Array.isArray);
         if(!controller.signal.aborted)setHours(valid?data:false);

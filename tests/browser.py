@@ -166,6 +166,7 @@ def check_availability_setup(browser):
     p.set_default_timeout(7000)
     empty=[[] for _ in range(7)]
     hours=dict(revision=0,week=empty,breaks=[])
+    reads=[]
     def handler(route):
         req=route.request
         path=urlparse(req.url).path
@@ -179,7 +180,8 @@ def check_availability_setup(browser):
         if path=="/rest/v1/tutor_profiles":
             return route.fulfill(json=[dict(bio="Tutor",course_codes=["MATH 156"],availability=["Monday"])],headers=headers)
         if path=="/availability":
-            return route.fulfill(status=200 if hours else 503,json=hours,headers=headers)
+            reads.append(path)
+            return route.fulfill(status=200 if hours and len(reads)>1 else 503,json=hours,headers=headers)
         if path=="/help-requests":
             return route.fulfill(json=[],headers=headers)
         return serve(route)
@@ -191,6 +193,7 @@ def check_availability_setup(browser):
     setup=p.locator(".checklist")
     link=setup.get_by_text("Set your availability")
     expect(link).to_have_attribute("href","/tutor/availability")
+    assert len(reads)==2
     expect(p.get_by_text("Edit availability")).to_be_visible()
     for week,end in [(empty,None),([[[540,540]]]+empty[1:],None),([[[540,600]]]+empty[1:],"2000-01-01")]:
         hours.update(revision=1,week=week,ends_on=end)
