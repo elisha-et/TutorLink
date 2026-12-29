@@ -1,12 +1,14 @@
 """Disabled by default. No client secret, Microsoft token or profile data is returned."""
 import os
-from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, SecretStr
 
 PILOT = "https://cvxwhrsmvsyowyyhpppf.supabase.co"
+
+
+ORIGIN = "https://tutorlink-git-pilot-howard-microsoft-elishas-projects-de781e8d.vercel.app"
 
 
 class Exchange(BaseModel):
@@ -18,17 +20,12 @@ def routes(database, authenticate):
     router = APIRouter(prefix="/auth/microsoft")
 
     def ready(request):
-        origin = os.getenv("MICROSOFT_PILOT_ORIGIN", "")
         key = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
         if (os.getenv("MICROSOFT_PILOT") != "true" or os.getenv("REVIEW_MODE") != "true"
                 or os.getenv("SUPABASE_URL") != PILOT or not key.startswith("sb_publishable_")
-                or not origin or request.headers.get("origin") != origin):
+                or request.headers.get("origin") != ORIGIN):
             return False
         try:
-            parsed = urlsplit(origin)
-            if (not parsed.hostname or origin != "https://" + parsed.hostname
-                    or not parsed.hostname.endswith(".vercel.app") or "*" in origin):
-                return False
             settings = httpx.get(PILOT + "/auth/v1/settings", headers={"apikey": key}, timeout=5)
             settings.raise_for_status()
             return (settings.json()["external"]["azure"] is True and

@@ -5,7 +5,7 @@ import microsoft_pilot as pilot
 
 
 def test_microsoft_pilot(monkeypatch):
-    origin = "https://review.vercel.app"
+    origin = pilot.ORIGIN
     client = TestClient(main.app, headers={"Origin":origin})
     db = MagicMock()
     monkeypatch.setattr(main, "supabase", db)
@@ -21,7 +21,7 @@ def test_microsoft_pilot(monkeypatch):
     get.assert_not_called()
     post.assert_not_called()
     for k,v in dict(MICROSOFT_PILOT="true", REVIEW_MODE="true", SUPABASE_URL=pilot.PILOT,
-                    SUPABASE_PUBLISHABLE_KEY="sb_publishable_fixture", MICROSOFT_PILOT_ORIGIN=origin).items():
+                    SUPABASE_PUBLISHABLE_KEY="sb_publishable_fixture").items():
         monkeypatch.setenv(k,v)
     db.rpc.return_value.execute.return_value.data = False
     get.return_value.json.return_value = {"external":{"azure":True}}
