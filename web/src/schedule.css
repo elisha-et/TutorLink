@@ -54,3 +54,40 @@
   .request.timed .actions .btn {padding-inline:11px}
   .slot-times {grid-template-columns:1fr 1fr}
 }
+
+/* Keep the availability filter secondary to the course search. */
+.availability-filter {grid-column:1/-1;border-block:1px solid var(--border);margin-top:8px}
+.availability-filter summary {padding:16px 0;cursor:pointer;font-weight:600}
+.availability-filter summary::marker {color:var(--accent)}
+.availability-filter summary span {display:inline-block;color:var(--muted);margin-left:10px;font-size:14px;font-weight:400}
+.availability-filter[open] summary {padding-bottom:6px}
+.availability-filter p {font-size:15px}
+.availability-filter .when {margin:18px 0 22px;align-items:end}
+.when .btn {padding:12px 20px}
+.when select:disabled {opacity:.6}
+.date-pair {display:flex;flex-wrap:wrap;align-items:end;gap:16px;margin:18px 0}
+.date-pair label {display:grid;gap:8px;font-weight:600;min-width:0}
+.schedule .date-pair input {width:100%;font-weight:400}
+.date-pair .link {padding-block:12px}
+.schedule .paused-day {background:var(--accent-bg);padding:9px 12px;border-radius:8px;color:var(--accent)}
+.schedule .range-row {align-items:center}
+.calendar-grid {display:grid;min-width:0;gap:16px}
+.calendar-days,.calendar-times {min-width:0}
+.month {margin-bottom:16px}
+.calendar-times>p {font-size:15px;margin-top:10px}
+.calendar-times .slot-times {margin:9px -4px 0}
+.profile-picker .calendar-grid {grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:24px}
+.profile-picker .calendar-times {border-left:1px solid var(--border);padding:16px 0 0 20px}
+.profile-picker .slot-times {grid-template-columns:1fr;max-height:320px}
+.profile-picker .dates button:enabled {border-radius:24px}
+.profile-picker .dates button:enabled::after {content:"";display:block;background:currentColor;width:4px;height:4px;border-radius:50%;margin:1px auto -5px}
+.profile-picker .chosen {color:var(--accent)}
+@media(max-width:700px) {
+  .profile-picker .calendar-grid {grid-template-columns:minmax(0,1fr)}
+  .profile-picker .calendar-times {border-left:0;border-top:1px solid var(--border);padding-left:0}
+  .profile-picker .slot-times {grid-template-columns:1fr 1fr;max-height:210px}
+  .date-pair {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+  .date-pair .link {justify-self:start}
+  .availability-filter summary span {margin-left:4px}
+  .when .btn {padding-inline:8px}
+}

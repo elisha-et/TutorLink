@@ -19,10 +19,21 @@ def today():
 class Hours(BaseModel):
     week: list[Ranges] = Field(min_length=7, max_length=7)
     dates: dict[date, Ranges] = Field(max_length=90)
+    starts_on: date | None = None
+    ends_on: date | None = None
+    breaks: list[tuple[date, date]] = Field(default_factory=list, max_length=60)
     revision: int = Field(ge=0, le=2147483646)
 
     @model_validator(mode="after")
     def check(self):
+        if self.model_fields_set.intersection({"starts_on","ends_on","breaks"}):
+            if not self.starts_on or self.ends_on and self.ends_on < self.starts_on:
+                raise ValueError("Choose a start date and an end on or after it.")
+        previous = None
+        for start, end in sorted(self.breaks):
+            if end < start or (previous and start <= previous):
+                raise ValueError("Choose separate breaks with an end on or after the start.")
+            previous = end
         if any(d < today() or d > today()+timedelta(days=365) for d in self.dates):
             raise ValueError("Choose dates within the next year.")
         for ranges in [*self.week, *self.dates.values()]:
@@ -34,7 +45,7 @@ class Hours(BaseModel):
         return self
 
     def normalized(self):
-        data = self.model_dump(mode="json", exclude={"revision"})
+        data = self.model_dump(mode="json", exclude={"revision"}, exclude_unset=True)
         for ranges in [*data["week"], *data["dates"].values()]:
             merged = []
             for a, b in sorted(ranges):

@@ -971,9 +971,13 @@ def my_hours(response: Response, user: dict = Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
     rows = supabase.table("tutor_hours").select("hours,revision").eq("tutor", uid).execute().data
     if not rows:
-        return dict(revision=0, week=[[] for _ in range(7)], dates={})
+        return dict(revision=0, week=[[] for _ in range(7)], dates={},
+                    starts_on=str(sched.today()), ends_on=None, breaks=[])
     hours = rows[0]["hours"]
     hours["dates"] = {k:v for k,v in hours["dates"].items() if k >= str(sched.today())}
+    hours.setdefault("starts_on", str(sched.today()))
+    hours.setdefault("ends_on", None)
+    hours.setdefault("breaks", [])
     return dict(**hours, revision=rows[0]["revision"])
 
 

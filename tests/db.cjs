@@ -211,9 +211,35 @@ async function test() {
   assert.equal((await act(student,"cancel",{...key,revision:4})).status,"closed")
   assert.deepEqual(await rows("select * from busy_periods"),[])
   console.log("Booking grants, competing requests, approval, rescheduling, exceptions and cancellation passed")
+  const days=await rows(`select ((${day})+i)::text d from generate_series(0,39) i`)
+  const on=i=>days[i].d
+  const windowed={...hours,starts_on:on(1),ends_on:on(35),breaks:[[on(3),on(33)]],
+    dates:{[on(0)]:[[420,480]],[on(1)]:[[540,600]],[on(4)]:[[420,480]],[on(36)]:[[420,480]]}}
+  // Confirm one session and leave another pending before narrowing the schedule.
+  assert(await saveHours(2,hours))
+  const booked=await act(student,"request",request)
+  assert.equal((await act(owner,"accept",{id:booked.id,revision:1})).status,"accepted")
+  const proposalResult=await act(student,"propose",{id:booked.id,revision:2,start:times[4],minutes:30})
+  assert.equal(proposalResult.booking.proposal.by,"student")
+  assert(await saveHours(3,windowed))
+  const counts=async()=>rows(`select (slot at time zone 'America/New_York')::date::text d, count(*)::int n
+    from open_periods('${owner}',${day},40,60) group by 1 order by 1`)
+  assert.deepEqual(await counts(),[{d:on(1),n:1},{d:on(2),n:6},{d:on(34),n:6},{d:on(35),n:6}])
+  assert.equal(await act(owner,"approve",{id:booked.id,revision:3}),"unavailable")
+  assert.equal(await act(owner,"accept",{id:b.id,revision:1}),"unavailable")
+  assert.equal((await rows("select * from busy_periods")).length,4)
+  assert.equal(await act(student,"request",{...request,start:times[4]}),"unavailable")
+  assert.equal((await act(owner,"cancel",{id:booked.id,revision:3})).status,"closed")
+  assert(await saveHours(4,hours))
+  assert.deepEqual((await counts()).map(x=>x.d),[on(1),on(2),on(34),on(35)])
+  assert(await saveHours(5,{...windowed,ends_on:null,breaks:[]}))
+  assert.equal((await counts()).length,39)
+  assert(await saveHours(6,{...windowed,starts_on:on(1),ends_on:on(1)}))
+  assert.deepEqual(await counts(),[{d:on(1),n:1}])
+  console.log("Inclusive windows, custom exceptions, month break, stale writers and confirmed holds passed")
   // Freeze just the clock used to bound the test calendar on both US transition days.
-  const source=read('supabase/migrations/20261228162810_scheduling.sql')
-  const periods=source.slice(source.indexOf('create or replace function public.open_periods'),source.indexOf('create or replace function public.find_times'))
+  const source=read('supabase/migrations/20261229043224_availability_windows.sql')
+  const periods=source.slice(source.indexOf('create or replace function public.open_periods'),source.indexOf('revoke all on function'))
   for(const [when,missing] of [['2027-03-14','02'],['2027-11-07','01']]){
     await db.exec("reset role")
     const clock="timestamptz '"+when+" 00:00:00+00'"

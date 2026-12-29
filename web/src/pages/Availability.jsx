@@ -46,9 +46,25 @@ export default function Availability(){
   function edit(fields){
     setSaved(false);setError("");setHours({...hours,...fields});
   }
+  function hidden(d){
+    if(d<hours.starts_on||(hours.ends_on&&d>hours.ends_on))return "Outside your schedule dates";
+    if(hours.breaks.some(([a,b])=>a<=d&&d<=b))return "Covered by a break";
+    return "";
+  }
+  function changeBreak(i,k,value){
+    edit({breaks:hours.breaks.map((pair,j)=>i===j?pair.map((v,n)=>n===k?value:v):pair)});
+  }
   async function save(e){
     e.preventDefault();
     setSaved(false);setError("");
+    let through="";
+    for(const [a,b] of [...hours.breaks].sort()){
+      if(a<=through){
+        setError("Two breaks overlap. Combine them or adjust their dates.");
+        return;
+      }
+      through=b;
+    }
     for(const [key,ranges] of [...hours.week.entries(),...Object.entries(hours.dates)]){
       let previous=0;
       for(const [a,b] of [...ranges].sort((x,y)=>x[0]-y[0])){
@@ -73,14 +89,40 @@ export default function Availability(){
     {!hours?(error?<p role="alert">{error} <button className="link" onClick={()=>{setError("");retry(n=>n+1);}}>Retry</button></p>:<p role="status">Loading hours…</p>):
     <form onSubmit={save}><fieldset disabled={busy}>
       <section className="panel">
+        <h2>Schedule dates</h2>
+        <p>Choose when your hours apply. Both dates are included. Leave the end blank to repeat indefinitely.</p>
+        <div className="date-pair">
+          <label>Start date<input type="date" required className="input" value={hours.starts_on}
+            onChange={e=>edit({starts_on:e.target.value})}/></label>
+          <label>End date (optional)<input type="date" className="input" min={hours.starts_on} value={hours.ends_on||""}
+            onChange={e=>edit({ends_on:e.target.value||null})}/></label>
+          {hours.ends_on&&<button type="button" className="link" onClick={()=>edit({ends_on:null})}>Clear end</button>}
+        </div>
+        {hours.ends_on&&hours.ends_on<today&&<p role="status">Your schedule has ended. Extend it to offer new times.</p>}
+      </section>
+      <section className="panel">
         <h2>Weekly hours</h2>
         <p>Add separate ranges for breaks. Hours repeat every week, including after daylight saving changes.</p>
         {hours.week.map((ranges,i)=><Ranges name={weekdays[i]} ranges={ranges} key={i}
           onChange={v=>edit({week:hours.week.map((r,j)=>j===i?v:r)})}/>)}
       </section>
       <section className="panel">
-        <h2>Date exceptions</h2>
-        <p>Block a day off or replace its usual hours. Removing an exception restores weekly hours.</p>
+        <h2>Block out dates</h2>
+        <p>Taking time off? Block full days from the first through the last date. Breaks override weekly hours and single-day exceptions.</p>
+        {hours.breaks.map(([a,b],i)=><div className="date-pair" key={i}>
+          <label>First day off<input type="date" required className="input" value={a}
+            onChange={e=>changeBreak(i,0,e.target.value)}/></label>
+          <label>Last day off<input type="date" required min={a} className="input" value={b}
+            onChange={e=>changeBreak(i,1,e.target.value)}/></label>
+          <button type="button" className="link" aria-label={"Remove break "+(i+1)}
+            onClick={()=>edit({breaks:hours.breaks.filter((_,j)=>j!==i)})}>Remove</button>
+        </div>)}
+        <button type="button" className="btn" disabled={hours.breaks.length>=60}
+          onClick={()=>edit({breaks:[...hours.breaks,["",""]]})}><Plus/> Add break</button>
+      </section>
+      <section className="panel">
+        <h2>Single-day exceptions</h2>
+        <p>Replace one day’s usual hours. Leave it empty for a day off. Exceptions apply only within your schedule dates and outside breaks.</p>
         <div className="actions">
           <input className="input" type="date" aria-label="Exception date" min={today} max={addDay(today,365)}
             value={day} onChange={e=>setDay(e.target.value)}/>
@@ -88,6 +130,7 @@ export default function Availability(){
             onClick={()=>{edit({dates:{...hours.dates,[day]:[]}});setDay("");}}>Add exception</button>
         </div>
         {Object.keys(hours.dates).sort().map(d=><div key={d}>
+          {hidden(d)&&<p className="paused-day">{hidden(d)}. These hours will stay hidden.</p>}
           <Ranges name={dayName(d,{month:"short",day:"numeric",year:"numeric"})} ranges={hours.dates[d]} onChange={v=>edit({dates:{...hours.dates,[d]:v}})}/>
           <button type="button" className="link" onClick={()=>{const dates={...hours.dates};delete dates[d];edit({dates});}}>Remove exception</button>
         </div>)}

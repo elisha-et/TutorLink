@@ -366,3 +366,17 @@ def test_scheduled_request_privacy(db):
     assert "BEGIN:VEVENT\r\n" in response.text and "no-store" in response.headers["cache-control"]
     row["status"]="closed"
     assert client.get(path+"/calendar").status_code==409
+
+
+def test_windows(db):
+    body = dict(week=[[]]*7, dates={}, revision=0, starts_on="2027-02-03",
+                ends_on="2027-02-03", breaks=[["2027-04-01","2027-04-30"]])
+    assert client.put("/availability",json=body).json()=={**body,"revision":1}
+    assert client.put("/availability",json={**body,"ends_on":None}).status_code==200
+    for change in (dict(ends_on="2027-02-02"),dict(starts_on=None),
+                   dict(breaks=[["2027-04-02","2027-04-01"]]),
+                   dict(breaks=body["breaks"]+[["2027-04-30","2027-05-02"]])):
+        assert client.put("/availability",json={**body,**change}).status_code==422
+    db.table().select().eq().execute().data=[dict(hours={"week":body["week"],"dates":{}},revision=2)]
+    existing=client.get("/availability").json()
+    assert existing["starts_on"] and existing["ends_on"] is None and existing["breaks"]==[]

@@ -333,17 +333,34 @@ with sync_playwright() as pw:
     assert queries[-1] == "MATH 156"
     assert len(catalog_loads)==1
     print("Full catalog, virtual scroll, narrowing, keyboard selection and caching passed")
-    page.get_by_text("Request Help from Test Tutor").click()
+    def pick():
+        expect(page.get_by_text("Continue to request")).to_have_count(0)
+        expect(page.locator(".slot-times button")).to_have_count(0)
+        page.locator(".dates button:enabled").first.press("Enter")
+        page.get_by_role("button",name="10:00 AM",exact=True).press("Enter")
+        expect(page.get_by_text("Continue to request")).to_be_visible()
+    pick()
+    page.get_by_role("button",name="Next month").click()
+    expect(page.get_by_text("Continue to request")).to_have_count(0)
+    page.get_by_role("button",name="Previous month").click()
+    pick()
+    target = page.get_by_text("Continue to request").get_attribute("href")
+    assert "slot=" in target and "minutes=30" in target
+    page.get_by_text("Continue to request").click()
     page.get_by_text("Create an account",exact=True).click()
-    assert parse_qs(urlparse(page.url).query)["next"] == ["/student/request?q=MATH+156&tutor_id=synthetic"]
+    assert parse_qs(urlparse(page.url).query)["next"] == [target]
     page.locator(".auth-card a[href^='/login']").first.click()
     page.get_by_role("heading",name="Log in").wait_for()
     page.locator("input[type=email]").fill(account["email"])
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
-    expect(page).to_have_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
+    expect(page).to_have_url(origin+target)
     send = page.get_by_role("button",name="Request this time")
+    expect(send).to_be_enabled()
+    page.goto(origin+target.split("&slot=")[0]+"&slot=1")
+    expect(page.get_by_text("Your previous time",exact=False)).to_be_visible()
     expect(send).to_be_disabled()
+    print("Profile calendar, login continuity and stale slot handling passed")
     first = page.get_by_role("button",name="10:00 AM",exact=True)
     first.press("Enter")
     expect(send).to_be_enabled()

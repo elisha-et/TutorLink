@@ -1,4 +1,4 @@
-import {clock,dateKey,addDay,steps,sessionTime} from "../dates";
+import {dayName,clock,dateKey,addDay,steps,sessionTime} from "../dates";
 import {useEffect, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
 import {Search, ArrowRight, ArrowUpRight, X} from "lucide-react";
@@ -14,8 +14,9 @@ function Discovery() {
   const {search,key}=useLocation();
   const params=new URLSearchParams(search);
   const term=params.get("q")||"";
-  const when=params.get("day")||"";
-  const at=params.get("at")??"";
+  const raw=params.get("day")||"";
+  const when=/^\d{4}-\d{2}-\d{2}$/.test(raw)&&raw>=dateKey()&&raw<=addDay(dateKey(),60)&&Number.isFinite(Date.parse(raw))?raw:"";
+  const at=steps.map(String).includes(params.get("at"))?params.get("at"):"";
   const minutes=params.get("minutes")==="60"?60:30;
   const [time,setTime]=useState(at);
   const [length,setLength]=useState(minutes);
@@ -38,10 +39,10 @@ function Discovery() {
     return ()=>{live=false;};
   },[key,term,when,at,minutes,only,attempt,loading,user?.id]);
   const visible=results.filter(t=>t.tutor_id!==user?.id);
-  function submit(code){
+  function submit(code,reset=false){
     const next=new URLSearchParams();
     if(code.trim())next.set("q",code.trim());
-    if(availability){
+    if(availability&&!reset){
       next.set("day",availability);
       next.set("minutes",length);
       if(time!=="")next.set("at",time);
@@ -52,13 +53,16 @@ function Discovery() {
   if(loading)return <p role="status">Loading…</p>;
   return <section className="directory" aria-label="Tutor directory">
       <form className="filters calendar-search" onSubmit={e=>{e.preventDefault();submit(course);}}>
-        <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={submit}/>
+        <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={code=>submit(code)}/>
           {course&&<button type="button" aria-label="Clear course" onClick={()=>submit("")}><X/></button>}</div>
         <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Verified only</label>
         <button className="btn btn-primary">Find tutors</button>
-        <div className="when">
-          <label>Date · Eastern<input className="input" type="date" min={dateKey()} max={addDay(dateKey(),60)}
-            value={availability} onChange={e=>setAvailability(e.target.value)}/></label>
+        <details className="availability-filter" open={!!when}>
+          <summary>Filter by availability <span>{when?dayName(when,{month:"short",day:"numeric"})+(at!==""?" · "+clock(+at)+" ET":"")+" · "+minutes+" min":"Optional"}</span></summary>
+          <p>Choose a date to see tutors with open times. You’ll pick a session on their profile. All times are Eastern.</p>
+          <div className="when">
+          <label>Date<input className="input" type="date" min={dateKey()} max={addDay(dateKey(),60)}
+            value={availability} onChange={e=>{setAvailability(e.target.value);if(!e.target.value){setTime("");setLength(30);}}}/></label>
           <label>Start time<select className="input" disabled={!availability} value={time} onChange={e=>setTime(e.target.value)}>
             <option value="">Any time</option>
             {steps.map(v=><option key={v} value={v}>{clock(v)}</option>)}
@@ -66,14 +70,17 @@ function Discovery() {
           <label>Length<select className="input" disabled={!availability} value={length} onChange={e=>setLength(+e.target.value)}>
             <option value={30}>30 min</option><option value={60}>60 min</option>
           </select></label>
-          {availability&&<button type="button" className="link" onClick={()=>{setAvailability("");setTime("");setLength(30);params.delete("day");params.delete("minutes");params.delete("at");navigate("/browse?"+params);}}>Clear date</button>}
-        </div>
+            <button className="btn" type="submit" disabled={!availability}>Apply filter</button>
+            <button className="link" type="button" disabled={!when&&!availability} onClick={()=>submit(course,true)}>Reset filter</button>
+          </div>
+        </details>
       </form><CatalogSource/>
       <div className="examples"><strong>Suggested courses</strong>{["Calculus","Chemistry","Economics","Orgo"].map(q=>
         <button key={q} onClick={()=>submit(q)}>{q}</button>)}</div>
     <div className="directory-body">
       <h2>{term?"Tutors for "+term+(title?" · "+title:""):"All tutors"}</h2>
       <div role="status">
+        {raw&&!when&&<p>That date is outside the booking window. Showing results without a date filter.</p>}
         {state==="loading"&&<p>Looking for tutors…</p>}
         {state==="error"&&<p>Tutors couldn’t load. <button className="link" onClick={()=>retry(n=>n+1)}>Try again</button></p>}
         {state==="ready"&&!visible.length&&<div className="empty">

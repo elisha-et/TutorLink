@@ -60,6 +60,11 @@ export default function HelpRequest() {
     }
 
     if(!choice)return;
+    if(Date.parse(choice.start)<=Date.now()){
+      setErr("That time has passed. Please choose another.");
+      choose(null);retry(n=>n+1);
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
@@ -87,7 +92,7 @@ export default function HelpRequest() {
       <div className="page-header">
         <h1 className="page-title">Request Help</h1>
         <p className="page-sub">
-          Pick a time. Your session is confirmed only when the tutor approves.
+          Review the course and time. Your session is confirmed only when the tutor approves.
         </p>
       </div>
 
@@ -126,6 +131,7 @@ export default function HelpRequest() {
           </label>
 
           {selectedTutor&&!createdId&&<SlotPicker key={tutorId+":"+attempt} tutor={tutorId} choice={choice} choose={choose}
+            initialSlot={attempt===0?searchParams.get("slot"):null}
             initialDay={searchParams.get("day")||""} preferred={searchParams.get("at")??""} duration={+searchParams.get("minutes")}/>}
         </div>
 
