@@ -380,3 +380,18 @@ def test_windows(db):
     db.table().select().eq().execute().data=[dict(hours={"week":body["week"],"dates":{}},revision=2)]
     existing=client.get("/availability").json()
     assert existing["starts_on"] and existing["ends_on"] is None and existing["breaks"]==[]
+
+
+def test_calendar_disconnect(db):
+    from httpx import RemoteProtocolError
+    from scheduling import read_calendar, action
+    read = MagicMock(side_effect=[RemoteProtocolError("connection closed"), ["session"]])
+    assert read_calendar(read) == ["session"] and read.call_count == 2
+    read = MagicMock(side_effect=RemoteProtocolError("closed again"))
+    with pytest.raises(HTTPException) as exc:
+        read_calendar(read)
+    assert exc.value.status_code == 503 and read.call_count == 2
+    db.rpc.return_value.execute.side_effect = RemoteProtocolError("unknown outcome")
+    with pytest.raises(HTTPException) as exc:
+        action(db, "t", "accept", {"revision":1})
+    assert exc.value.status_code == 503 and db.rpc.call_count == 1

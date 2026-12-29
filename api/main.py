@@ -129,7 +129,8 @@ def get_user_roles(user_id: str) -> List[str]:
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase not configured")
     
-    profile_response = supabase.table("profiles").select("role, roles, active_role").eq("id", user_id).single().execute()
+    profile_response = sched.read_calendar(lambda: supabase.table("profiles").select(
+        "role, roles, active_role").eq("id", user_id).single().execute())
     if not profile_response.data:
         raise HTTPException(status_code=404, detail="User profile not found")
     
@@ -997,7 +998,7 @@ def slots(tutor_id: uuid.UUID, response: Response, day: date | None = None,
           minutes: int = 30, days: int = Query(14, ge=1, le=61)):
     response.headers["Cache-Control"] = "no-store"
     uid = str(tutor_id)
-    listing = supabase.table("course_tutors").select("id").eq("id", uid).execute().data
+    listing = sched.read_calendar(lambda: supabase.table("course_tutors").select("id").eq("id", uid).execute().data)
     if not listing:
         raise HTTPException(404, "Tutor unavailable.")
     return sched.find(supabase, [uid], day or sched.today(), days, minutes).get(uid, [])

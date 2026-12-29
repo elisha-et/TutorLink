@@ -3,6 +3,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 import uuid
+from threading import Lock
+from httpx import TransportError
 
 from fastapi import HTTPException, Response
 from pydantic import BaseModel, Field, StrictInt, AwareDatetime, model_validator
@@ -64,8 +66,26 @@ class Action(BaseModel):
     minutes: Duration | None = None
 
 
+_read_recovery = Lock()
+
+
+def read_calendar(fetch):
+    """One fresh read after a dropped connection. Never replay a mutation."""
+    try:
+        return fetch()
+    except TransportError:
+        # Concurrent HTTP/2 readers can lose the same connection together.
+        with _read_recovery:
+            try:
+                return fetch()
+            except TransportError:
+                raise HTTPException(503, "Calendar unavailable. Refresh and try again.") from None
+
+
 def rpc(db, function, args):
     try:
+        if function == "find_times":
+            return read_calendar(lambda: db.rpc(function, args).execute().data)
         return db.rpc(function, args).execute().data
     except Exception:
         raise HTTPException(503, "Could not reach the calendar. Refresh before trying again.") from None
@@ -102,9 +122,9 @@ def action(db, actor, op, payload):
 
 
 def require_role(db, req_id, actor, roles):
-    rows = db.table("help_requests").select(
+    rows = read_calendar(lambda: db.table("help_requests").select(
         "student_id,tutor_id,status,booking,course_code"
-    ).eq("id", str(req_id)).limit(1).execute().data
+    ).eq("id", str(req_id)).limit(1).execute().data)
     if not rows or not rows[0]["booking"] or not any(
         role in roles and rows[0][role+"_id"] == actor for role in ("student", "tutor")
     ):
