@@ -674,7 +674,7 @@ def list_help_requests(
         if status:
             query = query.eq("status", status)
         
-        response = query.order("created_at", desc=True).execute()
+        response = sched.read_calendar(lambda: query.order("created_at", desc=True).execute())
         
         # Only fetch names for peers on this user's own requests. Keep the
         # lookup bounded even when the same tutor appears in many rows.
@@ -683,9 +683,9 @@ def list_help_requests(
         names = {}
         for start in range(0, len(peer_ids), 75):
             try:
-                profiles = supabase.table("profiles").select("id,name").in_(
-                    "id", peer_ids[start:start+75]
-                ).execute().data
+                profiles = sched.read_calendar(lambda offset=start: supabase.table("profiles").select("id,name").in_(
+                    "id", peer_ids[offset:offset+75]
+                ).execute().data)
                 names.update({p["id"]: p["name"] for p in profiles})
             except Exception:
                 # Keep the request available even if a name cannot be resolved.
@@ -851,6 +851,17 @@ def get_my_roles(current_user: dict = Depends(get_current_user)):
 
 
 # Photo access always goes through the API. No client-chosen owner on writes.
+@app.middleware("http")
+async def private_images(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if path.startswith(("/photos/", "/me/photo/")) or (path.startswith("/help-requests/") and path.endswith(("/photo", "/tutor-photo"))):
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers.add_vary_header("Authorization")
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 def photo_result(query):
     try:
         read = query.limit(1)
@@ -883,6 +894,15 @@ def request_photo(req_id: uuid.UUID, current_user: dict = Depends(get_current_us
                         .eq("request_id", str(req_id)).eq("tutor_id", tutor))
 
 
+@app.get("/help-requests/{req_id}/tutor-photo")
+def requested_tutor_photo(req_id: uuid.UUID, current_user: dict = Depends(get_current_user)):
+    student = current_user["sub"]
+    if not user_has_role(student, "student"):
+        raise HTTPException(403, "Student role required")
+    return photo_result(supabase.table("request_tutor_photos").select("jpeg")
+                        .eq("request_id", str(req_id)).eq("student_id", student))
+
+
 def photo_owner(audience: Literal["student","tutor"], current_user: dict = Depends(get_current_user)):
     uid = current_user["sub"]
     roles = get_user_roles(uid)
@@ -893,9 +913,9 @@ def photo_owner(audience: Literal["student","tutor"], current_user: dict = Depen
 
 def owner_state(owner):
     try:
-        rows = (supabase.table("owner_photo_state").select("private,student,tutor,revision")
+        rows = sched.read_calendar(lambda: supabase.table("role_photo_state").select("private,student,tutor,revision,student_shared,tutor_mode")
                 .eq("owner_id", owner["owner_id"]).limit(1).execute().data)
-        return rows[0] if rows else {"private": None, "student": None, "tutor": None, "revision": "empty"}
+        return rows[0] if rows else {"private": None, "student": None, "tutor": None, "revision": "empty","student_shared": False,"tutor_mode": "private"}
     except Exception:
         raise HTTPException(503, "Could not load your photo settings.") from None
 
@@ -903,7 +923,15 @@ def owner_state(owner):
 @app.get("/me/photo/{audience}/settings")
 def photo_settings(response: Response, owner: dict = Depends(photo_owner)):
     response.headers["Cache-Control"] = "private, no-store"
-    return owner_state(owner)
+    state = owner_state(owner)
+    role = owner["audience"]
+    other = "student" if role == "tutor" else "tutor"
+    student_mode = "requests" if state["student_shared"] else "private"
+    return {"picture": state[role] or state["private"] or state[other],
+            "mode": state["tutor_mode"] if role == "tutor" else student_mode,
+            "replacement_audience": student_mode if role == "tutor" else state["tutor_mode"],
+            "different": bool(state["student"] and state["tutor"] and state["student"] != state["tutor"]),
+            "revision": state["revision"]}
 
 
 @app.get("/me/photo/{audience}")
@@ -922,11 +950,10 @@ def commit_photo(owner, revision, source, visibility, picture=None):
     params = {
         "p_owner": owner["owner_id"], "p_revision": revision,
         "p_source": source, "p_picture": picture,
-        "p_student": visibility in ("student", "both"),
-        "p_tutor": visibility in ("tutor", "both"),
+        "p_role": owner["audience"], "p_mode": visibility,
     }
     try:
-        updated = supabase.rpc("set_profile_photo", params).execute().data
+        updated = supabase.rpc("save_role_photo", params).execute().data
     except Exception:
         raise HTTPException(503, "Could not update your photo. Please try again.") from None
     if updated is not True:
@@ -941,11 +968,15 @@ async def save_photo(request: Request, owner: dict = Depends(photo_owner)):
     revision = request.headers.get("x-photo-revision")
     if not revision:
         raise HTTPException(409, "Reload your profile to review who can see your photo.")
-    if visibility not in ("private", "student", "tutor", "both") or source not in ("upload", "private", "student", "tutor"):
-        raise HTTPException(400, "Choose the photo and who can see it.")
-    for role in ("student", "tutor"):
-        if visibility in (role,"both") and role not in owner["roles"]:
-            raise HTTPException(403, "Profile role required")
+    if visibility not in ("private", "requests", "public") or source not in ("upload", "saved"):
+        raise HTTPException(400, "Reload and choose a visibility setting for this profile.")
+    if visibility == "public" and owner["audience"] != "tutor":
+        raise HTTPException(403, "Only tutor profiles can publish a photo.")
+    if source == "upload":
+        # A shared replacement can affect another already opted-in audience.
+        # Require the new editor's confirmation even on the private profile.
+        if request.headers.get("x-photo-replace") != "both-profiles":
+            raise HTTPException(409, "Review where your replacement will be visible.")
     data = bytearray()
     async for chunk in request.stream():
         if len(data) + len(chunk) > MAX_BYTES:

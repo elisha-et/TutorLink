@@ -91,3 +91,61 @@
   .availability-filter summary span {margin-left:4px}
   .when .btn {padding-inline:8px}
 }
+
+.role-privacy {border-top:1px solid var(--border);margin-top:24px;padding-top:12px}
+.role-privacy input[type=radio] {width:18px;height:18px;flex:none;margin:3px 0 0}
+.role-privacy label {cursor:pointer;align-items:flex-start;font-weight:600}
+.role-privacy small {display:block;font-weight:400;line-height:1.55;margin-top:3px}
+.role-privacy p {margin:14px 0}
+.dashboard-content {margin:48px auto 0;max-width:1120px}
+.agenda {display:grid;grid-template-columns:minmax(320px,42%) minmax(0,1fr);border:1px solid var(--border);border-radius:22px;background:var(--card)}
+.planner,.day-plan {padding:clamp(18px,3vw,36px);min-width:0}
+.planner {border-right:1px solid var(--border)}
+.planner .month {padding:0;margin:0 0 24px}
+.planner .dates {gap:5px}
+.planner .dates small {padding-bottom:8px}
+.planner .dates button {font-weight:450;color:var(--text);background:none;border-radius:50px;position:relative}
+.planner .dates button.marked {background:var(--accent-bg);color:var(--accent);font-weight:700}
+.planner .dates button[aria-current] {box-shadow:inset 0 0 0 1px var(--accent)}
+.planner .dates button:hover {background:var(--chip)}
+.planner .dates button[aria-pressed=true] {background:var(--text);color:var(--bg)}
+.marked:after,.calendar-key small:before {content:"";width:5px;height:5px;background:currentColor;border-radius:50%;display:inline-block}
+.marked:after {position:absolute;bottom:4px;left:calc(50% - 2.5px)}
+.calendar-key {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:14px;margin-top:24px}
+.calendar-key small:before {vertical-align:middle;margin-right:6px;color:var(--accent)}
+.day-plan>h3 {padding:7px 0 22px;font-size:21px}
+.day-plan>h3 small {font-weight:400}
+.quiet-day {text-align:center;margin:clamp(30px,6vw,90px) auto 24px;display:grid;justify-items:center;gap:13px}
+.quiet-day svg {color:var(--accent);width:32px;height:32px}
+.plan-entry {border-top:1px solid var(--border);padding:17px 0;overflow-wrap:anywhere}
+.plan-entry summary {cursor:pointer;position:relative;display:grid;gap:5px;padding-right:25px}
+.plan-entry summary::-webkit-details-marker {display:none}
+.plan-entry summary:after {content:"+";position:absolute;right:3px;top:0;color:var(--accent);font-size:20px}
+.plan-entry[open] summary:after {content:"−"}
+.plan-entry time {color:var(--accent);font-size:14px;font-weight:650}
+.plan-entry strong {font-size:18px}
+.plan-entry span {color:var(--muted);font-size:15px}
+.plan-entry .request {padding:18px 0 0;margin-bottom:0;border:none;background:none}
+.plan-entry .request .avatar {font-size:19px;width:42px}
+.plan-entry>.link {margin-top:16px}
+.attention,.profile-summary {margin-top:52px}
+.attention .row-title {margin-bottom:12px}
+.attention .plan-entry:first-of-type {border:0}
+.profile-summary aside {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:7%;align-items:start}
+.profile-summary aside>h2 {grid-column:2;grid-row:1;min-height:56px;padding:10px 0 18px;border-bottom:1px solid var(--border)}
+.profile-summary .checklist,.profile-summary .photo-tip {grid-column:2}
+.profile-summary .checklist {margin-top:0}
+@media(max-width:820px){
+  .agenda,.profile-summary aside {display:block}
+  .planner {border-right:0;border-bottom:1px solid var(--border)}
+  .planner .dates {gap:3px}
+  .profile-summary aside>h2 {margin:32px 0 20px}
+  .day-plan {padding-top:22px}
+  .dashboard-content {margin-top:32px}
+  .recent>.row-title .btn {font-size:14px;padding:9px 11px}
+}
+@media(max-width:420px){
+  .planner,.day-plan {padding-inline:12px}
+  .dashboard-content .dates button {min-height:38px}
+  .day-plan .timed .actions {gap:8px}
+}

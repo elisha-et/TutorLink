@@ -1,9 +1,10 @@
+import SessionCalendar from "../components/SessionCalendar";
 import SessionCard from "../components/SessionCard";
 import {useState,useEffect} from "react";
 import {Link} from "react-router-dom";
 import {ArrowUpRight,RotateCw} from "lucide-react";
 import {api,getContactInfo} from "../api";
-import {Avatar} from "../components/Photo";
+import {PeerAvatar} from "../components/Photo";
 
 function RequestCard({row,role,update}) {
   const [busy,setBusy]=useState(false);
@@ -14,7 +15,6 @@ function RequestCard({row,role,update}) {
   const peer=student?"tutor":"student";
   const name=row[peer+"_name"];
   const active=["pending","accepted"].includes(row.status);
-  const photo=student?"/photos/tutors/"+row.tutor_id:active?"/help-requests/"+row.id+"/photo":null;
   async function act(status){
     setError("");setBusy(true);
     try {
@@ -29,7 +29,7 @@ function RequestCard({row,role,update}) {
     finally {setBusy(false);}
   }
   return <article className="request form-card">
-    <div className="intro"><Avatar name={name} url={photo}/>
+    <div className="intro"><PeerAvatar role={role} row={row} active={active}/>
       <div><small>{student?"Tutor":"Student"} · {name}</small>
         <h3>{row.subject}</h3></div><span className={"status "+row.status}>{row.status[0].toUpperCase()+row.status.slice(1)}</span>
     </div>
@@ -65,7 +65,8 @@ export default function Requests({role="student",compact=false}){
   useEffect(()=>{
     let live=true;
     setStatus("loading");
-    api.get("/help-requests?as_role="+role).then(({data})=>{
+    const read=()=>api.get("/help-requests?as_role="+role);
+    read().catch(e=>{if(!live||(e.response&&e.response.status<500))throw e;return read();}).then(({data})=>{
       if(live){setItems(data);setStatus("ready");}
     }).catch(()=>{if(live)setStatus("error");});
     return ()=>{live=false;};
@@ -102,8 +103,8 @@ export default function Requests({role="student",compact=false}){
     return <RequestCard key={row.id} row={row} role={role} update={update}/>;
   }
   return <section className={compact?"recent":"page-shell"}>
-    {compact?<div className="row-title"><h2>{tutor?"Student requests":"My requests"}</h2>
-      <Link className="link" to={"/"+role+"/requests"}>All requests</Link>
+    {compact?<div className="row-title"><h2>My sessions</h2>
+      {tutor&&<Link className="btn" to="/tutor/availability">Edit availability</Link>}
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button></div>:<><h1>My <em>requests.</em></h1>
       <p>{role==="student"?"Track your requests and see contact details after acceptance.":"Respond to students and connect after acceptance."}</p></>}
     {!compact&&<div className="tabs">
@@ -112,21 +113,20 @@ export default function Requests({role="student",compact=false}){
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button>
     </div>}
     <div role="status">{status==="loading"?"Loading requests…":status==="error"?"Couldn’t load requests. Try refreshing.":notice}</div>
-    {status==="ready"&&!rows.length&&<div className="empty panel">
+    {status==="ready"&&compact&&<SessionCalendar items={items} role={role} now={now} renderCard={renderCard}/>}
+    {status==="ready"&&!compact&&!rows.length&&<div className="empty panel">
       <h3>{filter==="All"?"No requests yet":"No "+filter.toLowerCase()+" requests"}</h3>
       {filter==="All"&&(tutor?<p>When students request your help, you can respond here.</p>:
         <><p>Choose your course and send a tutor your first request.</p>
           <Link className="link" to="/browse">Find a Tutor</Link></>)}
     </div>}
-    {status==="ready"&&groups.map(([value,label])=>{
+    {status==="ready"&&!compact&&groups.map(([value,label])=>{
       const group=rows.filter(row=>category(row)===value);
       if(["reply","upcoming","awaiting"].includes(value))group.sort((a,b)=>Date.parse(a.booking.start)-Date.parse(b.booking.start));
       if(!group.length)return null;
-      const limit=compact?(["closed","declined","history"].includes(value)?1:3):Infinity;
       return <section key={value} className="request-group">
         <h3>{label} <small>({group.length})</small></h3>
-        {group.slice(0,limit).map(renderCard)}
-        {group.length>limit&&<Link className="link" to={"/"+role+"/requests"}>View all requests</Link>}
+        {group.map(renderCard)}
       </section>;
     })}
   </section>;

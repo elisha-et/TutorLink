@@ -28,9 +28,10 @@ function loadPhoto(url,signal) {
 }
 
 export function Avatar({name, url, preview, onState, revision=0}) {
-  const [src,setSrc]=useState("");
+  const [image,setImage]=useState(null);
+  const src=image?.url===url&&image?.revision===revision?image?.src:null;
   useEffect(()=>{
-    setSrc("");
+    setImage(null);
     if (!url) return;
     let active=true, object;
     const controller=new AbortController();
@@ -38,7 +39,7 @@ export function Avatar({name, url, preview, onState, revision=0}) {
       if (!active) return;
       if (status===200 && data.type==="image/jpeg") {
         object=URL.createObjectURL(data);
-        setSrc(object);
+        setImage({url,revision,src:object});
         onState?.("shared");
       } else onState?.("empty");
     }).catch(()=>{if(active) onState?.("error");});
@@ -49,18 +50,26 @@ export function Avatar({name, url, preview, onState, revision=0}) {
 }
 
 const jpeg=bytes=>bytes?"data:image/jpeg;base64,"+bytes:"";
-const nobody={student:false,tutor:false};
-function audience({student,tutor}){
-  if(tutor)return student?"Public tutor listing and tutors on active requests":"Public tutor listing";
-  return student?"Tutors on active requests only":"Only you";
+const modes=[
+  ["public","Public","Anyone can see this photo on your tutor listing."],
+  ["requests","Requests only","Only students with pending or accepted requests can see it in their requests and sessions."],
+  ["private","Only me","Hide your tutor photo from everyone else."]
+];
+
+export function PeerAvatar({row,role,active}){
+  const student=role==="student";
+  const name=row[student?"tutor_name":"student_name"];
+  const url=active?"/help-requests/"+row.id+(student?"/tutor-photo":"/photo"):
+    student?"/photos/tutors/"+row.tutor_id:null;
+  return <Avatar name={name} url={url}/>;
 }
 
 export default function Photo({name,role}){
   const {user}=useAuth();
-  return <PhotoPanel key={user.id+role} roles={user.roles||[role]} name={name} role={role}/>;
+  return <PhotoPanel key={user.id+role} name={name} role={role}/>;
 }
 
-function PhotoPanel({name,role,roles}){
+function PhotoPanel({name,role}){
   const location=useLocation();
   const navigate=useNavigate();
   const prompt=useRef(null);
@@ -70,7 +79,7 @@ function PhotoPanel({name,role,roles}){
   const [message,setMessage]=useState("");
   const [busy,setBusy]=useState("");
   const [editing,edit]=useState(null);
-  const [sharing,chooseAudience]=useState(nobody);
+  const [mode,setMode]=useState("private");
   const [confirm,setConfirm]=useState(false);
   const canvas=useRef(null), input=useRef(null);
   const url="/me/photo/"+role;
@@ -78,7 +87,7 @@ function PhotoPanel({name,role,roles}){
   useEffect(()=>{
     const controller=new AbortController();
     api.get(url+"/settings",{signal:controller.signal}).then(({data})=>{
-      if(!controller.signal.aborted)setState(data);
+      if(!controller.signal.aborted){setState(data);setMode(data.mode);}
     }).catch(()=>{
       if(!controller.signal.aborted)setError("Couldn’t load your photo settings.");
     });
@@ -86,7 +95,7 @@ function PhotoPanel({name,role,roles}){
   },[url,refresh]);
 
   function reset(){
-    edit(null);chooseAudience(nobody);setConfirm(false);setMessage("");setError("");
+    edit(null);setMode(state?.mode||"private");setConfirm(false);setMessage("");setError("");
   }
   function retry(){
     reset();setState(null);reload(n=>n+1);
@@ -101,7 +110,7 @@ function PhotoPanel({name,role,roles}){
       setError(e instanceof PhotoError?e.message:"Couldn’t read the file. Try another photo.");
     }finally{setBusy("");}
   }
-  async function save(source,next){
+  async function save(source){
     if(!state||busy)return;
     setBusy("Updating…");setError("");setMessage("");
     try{
@@ -110,10 +119,11 @@ function PhotoPanel({name,role,roles}){
         await api.delete(url,{headers});
       }else{
         headers["X-Photo-Source"]=source;
-        headers["X-Photo-Visibility"]=next.tutor?(next.student?"both":"tutor"):(next.student?"student":"private");
+        headers["X-Photo-Visibility"]=mode;
         let data=null;
         if(source==="upload"){
           headers["Content-Type"]="image/jpeg";
+          headers["X-Photo-Replace"]="both-profiles";
           data=await encodePhoto(canvas.current);
         }
         await api.put(url,data,{headers});
@@ -130,12 +140,10 @@ function PhotoPanel({name,role,roles}){
       else setError("Couldn’t update the photo. Please try again later.");
     }finally{setBusy("");}
   }
-  const different=state?.student&&state.tutor&&state.student!==state.tutor;
-  const source=state?.[role]?role:state?.student?"student":state?.tutor?"tutor":"private";
-  const current=state?.[source];
-  const active={student:!!state?.student,tutor:!!state?.tutor};
+  const student=role==="student";
+  const current=state?.picture;
   const added=location.state?.photoFor===role;
-  const offer=added&&!!current&&!active[role];
+  const offer=added&&!!current&&state.mode==="private";
   useEffect(()=>{
     if(!state||!added)return;
     if(offer)prompt.current?.focus({preventScroll:true});
@@ -143,82 +151,67 @@ function PhotoPanel({name,role,roles}){
   },[state,added,offer,location.pathname,navigate]);
 
   function skip(){
-    setError("");
+    reset();
     setMessage("Sharing unchanged. You can share later from this profile.");
     navigate(location.pathname,{replace:true,state:null});
   }
-  const button=sharing.tutor?(sharing.student?"Publish and share":"Publish tutor photo"):
-    sharing.student?"Share with my tutors":"Save privately";
+  const changes=mode!==state?.mode;
+  const publicElsewhere=editing&&student&&state?.replacement_audience==="public";
+  const publishes=mode==="public"||publicElsewhere;
+  const button=publishes?"Publish publicly":mode==="private"?"Save privately":
+    student?"Share with my tutors":"Save for requests";
   return <section className="photo panel" aria-label="Profile photo">
     <div className="photo-head">
       <Avatar name={name} preview={jpeg(current)}/>
       <div><h2>Profile photo <small>Optional</small></h2>
-        <p>One photo for both profiles. Only you see it unless you choose to share.</p>
-        {current&&<p><strong>Currently visible to</strong> · {audience(active)}</p>}
+        <p>One saved photo. Each profile has its own visibility.</p>
       </div>
     </div>
-    {offer&&<div className="photo-offer">
-      <h3 ref={prompt} tabIndex={-1}>{role==="tutor"
-        ?"Publish your saved photo on your tutor listing?"
-        :"Share your saved photo with tutors you request help from?"}</h3>
-      <p>{role==="tutor"
-        ?"Anyone browsing TutorLink could see this photo. Your student sharing choice stays the same."
-        :"Only tutors on your pending and accepted requests would see it there. Your tutor listing stays the same."}</p>
-      <div className="actions">
-        <button className="btn btn-primary" type="button" disabled={!!busy}
-          onClick={()=>save(source,{...active,[role]:true})}>
-          {role==="tutor"?"Publish publicly":"Share with my tutors"}
-        </button>
-        <button type="button" disabled={!!busy} className="link" onClick={skip}>Skip for now</button>
-      </div>
-    </div>}
-    {state&&!offer&&<fieldset disabled={!!busy} className="photo-controls">
+    {state&&<fieldset disabled={!!busy} className="photo-controls">
       <legend>Photo and sharing</legend>
-      {different&&<div className="legacy-photos">
-        <p>You have two different photos. Choose one to replace both, or cancel to keep them separate. Stopping one share removes that photo and keeps the other.</p>
-        {["student","tutor"].map(key=><div key={key}>
-          <img alt={key==="student"?"Active request photo":"Public tutor photo"} src={jpeg(state[key])}/>
-          {!editing&&<button type="button" className="link" onClick={()=>{reset();edit({source:key});}}>Use {key} photo for both</button>}
-        </div>)}
+      {offer&&<div className="photo-offer">
+        <h3 ref={prompt} tabIndex={-1}>Use your saved photo on your {role} profile?</h3>
+        <p>Choose who can see it here or keep it private.</p>
+        <button type="button" className="link" onClick={skip}>Skip for now</button>
       </div>}
-      {editing?<div>
-        {editing.image?<CropEditor image={editing.image} canvas={canvas} disabled={!!busy}/>:
-          <img className="chosen-photo" alt="Chosen photo" src={jpeg(state[editing.source])}/>}
-        <h3>Who can see this photo?</h3>
-        {roles.includes("student")&&<label><input type="checkbox" checked={sharing.student}
-          onChange={e=>chooseAudience({...sharing,student:e.target.checked})}/>
-          Tutors on my pending and accepted requests</label>}
-        {roles.includes("tutor")&&<label><input type="checkbox" checked={sharing.tutor}
-          onChange={e=>chooseAudience({...sharing,tutor:e.target.checked})}/>
-          Anyone viewing my public tutor listing</label>}
-        <p><strong>After saving</strong> · {audience(sharing)}. {current&&"This replaces your previous photo and stops sharing with unchecked audiences."}</p>
-        <div className="actions">
-          <button type="button" className="btn btn-primary" onClick={()=>save(editing.source,sharing)}>{button}</button>
-          <button type="button" className="link" onClick={reset}>Cancel</button>
-        </div>
-      </div>:confirm?<div>
-        <p>Remove your photo from both profiles and stop all sharing?</p>
+      {state.different&&<p>You still have two different photos. Changing visibility keeps both. Saving a new image or crop replaces both.</p>}
+      {confirm?<div>
+        <p>Remove your saved photo from both profiles and stop all sharing?</p>
         <div className="actions">
           <button type="button" className="btn btn-primary" onClick={()=>save("remove")}>Remove from both profiles</button>
           <button type="button" className="link" onClick={reset}>Cancel</button>
         </div>
       </div>:<>
-        <input ref={input} hidden type="file" aria-label="Profile photo" accept="image/jpeg,image/png"
-          onChange={e=>{const f=e.target.files[0];e.target.value="";choose(f);}}/>
-        <div className="actions">
-          <button type="button" className="btn" onClick={()=>input.current.click()}><Camera/>{current?"Change photo":"Choose photo"}</button>
-          {current&&!different&&<button type="button" className="link" onClick={()=>
-            choose(new Blob([Uint8Array.from(atob(current),ch=>ch.charCodeAt(0))],{type:"image/jpeg"}))}>Edit crop</button>}
-          {current&&<button type="button" className="link" onClick={()=>setConfirm(true)}><Trash2/> Remove photo</button>}
-          <small>JPG or PNG · Up to 25 MB</small>
-        </div>
-        {current&&<div className="sharing">
-          {roles.includes("student")&&<div><span>Pending and accepted requests</span>
-            <button className="link" type="button" onClick={()=>save(different?"tutor":source,{...active,student:!active.student})}>
-              {active.student?"Stop sharing with my tutors":"Share with my tutors"}</button></div>}
-          {roles.includes("tutor")&&<div><span>Public tutor listing</span>
-            <button className="link" type="button" onClick={()=>save(different?"student":source,{...active,tutor:!active.tutor})}>
-              {active.tutor?"Unpublish tutor photo":"Publish tutor photo"}</button></div>}
+        {editing?<CropEditor image={editing.image} canvas={canvas} disabled={!!busy}/>:<>
+          <input ref={input} hidden type="file" aria-label="Profile photo" accept="image/jpeg,image/png"
+            onChange={e=>{const f=e.target.files[0];e.target.value="";choose(f);}}/>
+          {!offer&&<div className="actions">
+            <button type="button" className="btn" onClick={()=>input.current.click()}><Camera/>{current?"Change photo":"Choose photo"}</button>
+            {current&&<button type="button" className="link" onClick={()=>
+              choose(new Blob([Uint8Array.from(atob(current),ch=>ch.charCodeAt(0))],{type:"image/jpeg"}))}>Edit crop</button>}
+            {current&&<button type="button" className="link" onClick={()=>setConfirm(true)}><Trash2/> Remove photo</button>}
+            <small>JPG or PNG · Up to 25 MB</small>
+          </div>}
+        </>}
+        {(current||editing)&&<div className="role-privacy">
+          {student?<><label><input type="checkbox" checked={mode==="requests"}
+            onChange={e=>setMode(e.target.checked?"requests":"private")}/>
+            Share my photo with tutors I request help from</label>
+            <small>Visible only during pending and accepted requests. Switch off to hide your student photo.</small></>:
+            <div role="radiogroup" aria-label="Tutor photo visibility">
+              <h3>Tutor photo visibility</h3>
+              {modes.map(([value,title,help])=><label key={value}>
+                <input type="radio" name="tutor-photo" value={value} checked={mode===value}
+                  onChange={()=>setMode(value)}/><span>{title}<small>{help}</small></span>
+              </label>)}
+            </div>}
+          {editing&&current&&<p>This replaces the saved image on both profiles.
+            {publicElsewhere?" The new photo will also be public on your tutor listing.":
+              state.replacement_audience==="requests"?" Your other profile will also show it on active requests.":" Your other profile stays private."}</p>}
+          {(changes||editing)&&<div className="actions">
+            <button type="button" className="btn btn-primary" onClick={()=>save(editing?"upload":"saved")}>{button}</button>
+            <button type="button" className="link" onClick={reset}>Cancel</button>
+          </div>}
         </div>}
       </>}
     </fieldset>}
