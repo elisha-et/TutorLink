@@ -40,6 +40,8 @@ def serve(route):
         data = [(day + timedelta(days=n)).isoformat() for n in (1, 35)]
     elif url.path == "/tutors/synthetic":
         data = tutor
+    elif url.path == "/notifications":
+        data = []
     elif url.path == "/help-requests":
         data = [dict(id=i, tutor_id="synthetic", tutor_name="Test Tutor", status="closed", subject="MATH 156") for i in range(8)]
     elif url.path == "/photos/tutors/synthetic":
@@ -379,8 +381,89 @@ def check_guide(page, *, mobile=False, keyboard=False, smooth=True):
         assert page.evaluate("guideSteps.every(y => y === 0 || Math.abs(y - scrollY) < 2)"), page.evaluate("guideSteps")
 
 
+def check_inbox(browser, width):
+    from datetime import datetime, timezone
+    from uuid import uuid4
+    page=browser.new_page(viewport={"width":width,"height":800},has_touch=True)
+    page.set_default_timeout(5500)
+    current=["student"]
+    alerts=[]
+    def event(role):
+        return dict(id=str(uuid4()),request_id=str(uuid4()),course="MATH 156",role=role,
+                    visible_at=datetime.now(timezone.utc).isoformat(),kind="requested" if role=="tutor" else "confirmed")
+    student,tutor=event("student"),event("tutor")
+    alerts.extend([student,tutor])
+    failed=[False]
+    def fixture(route):
+        req=route.request
+        url=urlparse(req.url)
+        headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Methods":"GET,POST,PATCH",
+                 "Access-Control-Allow-Headers":req.headers.get("access-control-request-headers","*")}
+        if req.method=="OPTIONS":return route.fulfill(status=204,headers=headers)
+        if url.path=="/notifications":
+            if failed[0]:return route.fulfill(status=503,headers=headers)
+            if req.method=="POST":
+                payload=req.post_data_json
+                if payload["action"]=="read":
+                    for x in alerts:
+                        if x["id"] in payload["ids"]:x["read_at"]=x["visible_at"]
+                else:
+                    alerts[:]=[x for x in alerts if x["id"] not in payload["ids"]]
+            return route.fulfill(json=alerts,headers=headers)
+        if url.path=="/rest/v1/profiles":
+            if req.method=="PATCH":current[0]=req.post_data_json["active_role"]
+            return route.fulfill(json=[dict(id="student",roles=["student","tutor"],active_role=current[0],name="Sample")],headers=headers)
+        if url.path=="/rest/v1/tutor_profiles":return route.fulfill(status=204,headers=headers)
+        if url.path=="/help-requests":
+            role=parse_qs(url.query)["as_role"][0]
+            entry=tutor if role=="tutor" else student
+            return route.fulfill(json=[dict(id=entry["request_id"],subject="Test",status="closed")],headers=headers)
+        return serve(route)
+    page.route("**/*",fixture)
+    page.goto(origin+"/login")
+    page.locator("input[type=email]").fill(account["email"])
+    page.locator("input[type=password]").fill("synthetic-test")
+    page.locator("input[type=password]").press("Enter")
+    bell=page.locator(".inbox-bell")
+    expect(bell).to_have_accessible_name("Notifications, 2 unread")
+    bell.press("Enter")
+    page.keyboard.press("Escape")
+    expect(bell).to_be_focused()
+    for n,entry in enumerate([tutor,student]):
+        if n:page.get_by_role("button",name="Use dark mode").click()
+        bell.tap()
+        panel=page.locator(".inbox-panel")
+        expect(panel).to_be_visible()
+        box=panel.bounding_box()
+        assert box["x"]>=0 and box["x"]+box["width"]<=width
+        panel.locator(".inbox-entry").filter(has_text=entry["role"].title()).press("Enter")
+        page.wait_for_url("**/"+entry["role"]+"/requests?request="+entry["request_id"])
+        expect(page.locator(".request-target")).to_be_focused()
+        assert current[0]==entry["role"]
+        expect(bell).to_have_accessible_name("Notifications, "+str(1-n)+" unread")
+    page.reload()
+    expect(bell).to_have_accessible_name("Notifications, 0 unread")
+    bell.click()
+    page.get_by_label("Dismiss New help request").click()
+    expect(page.locator(".inbox-entry")).to_have_count(1)
+    page.get_by_text("Clear all").click()
+    expect(page.get_by_text("You’re all caught up.")).to_be_visible()
+    bell.click()
+    failed[0]=True
+    bell.click()
+    expect(page.get_by_text("Couldn’t refresh notifications.",exact=False)).to_be_visible()
+    failed[0]=False
+    alerts.append(event("student"))
+    page.locator(".inbox-panel").get_by_text("Refresh",exact=True).click()
+    page.locator(".inbox-entry").click()
+    expect(page.get_by_text("That request is no longer available.",exact=False)).to_be_visible()
+    page.close()
+    print("Dual-role inbox, exact navigation, dismiss, clear, recovery, stale target passed",width)
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    for w in (375,1360):check_inbox(browser,w)
     for role in ("student","tutor"):
         for width in (375,1360):check_calendar(browser,role,width)
     check_availability_setup(browser)

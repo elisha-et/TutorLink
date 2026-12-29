@@ -1,3 +1,4 @@
+import Notifications from "./Notifications";
 import {useState} from "react";
 import {Link, NavLink, useLocation, useNavigate} from "react-router-dom";
 import {Sun,Moon,Menu,X} from "lucide-react";
@@ -33,6 +34,7 @@ export default function NavBar(){
           <Link aria-current={location.hash==="#how"?"location":undefined} to="/#how">How it Works</Link>}
       </nav>
       <div className="tools">
+        {role&&<Notifications key={user.id} closeMenu={()=>setOpen(false)}/>}
         <button className="icon" onClick={toggleTheme} aria-label={dark?"Use light mode":"Use dark mode"}>{dark?<Sun/>:<Moon/>}</button>
         {role?<button onClick={()=>change(true)}>Log out</button>:<><Link className="login" to="/login">Log in</Link><Link to="/register" className="btn btn-primary">Get started</Link></>}
         <button className="icon hamburger" aria-label="Menu" aria-controls="site-menu" aria-expanded={open} onClick={()=>setOpen(!open)}>{open?<X/>:<Menu/>}</button>

@@ -13,7 +13,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, 
 from fastapi.responses import FileResponse
 from catalog import SOURCE, COURSES, canonical, matches, public_tutor
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 import os
 import base64
@@ -631,6 +631,7 @@ def create_help_request(
 def list_help_requests(
     response_headers: Response,
     status: Optional[str] = Query(None),
+    focus_id: Optional[uuid.UUID] = Query(None),
     as_role: Optional[str] = Query(None, description="View requests as 'student' or 'tutor'"),
     current_user: dict = Depends(get_current_user),
 ):
@@ -676,6 +677,15 @@ def list_help_requests(
         
         response = sched.read_calendar(lambda: query.order("created_at", desc=True).execute())
         
+        # A notification can refer to a request beyond the first PostgREST page.
+        if focus_id and all(str(r["id"]) != str(focus_id) for r in response.data):
+            exact = supabase.table("help_requests").select("*").eq(
+                view_role + "_id", user_id
+            ).eq("id", str(focus_id))
+            if status:
+                exact = exact.eq("status", status)
+            response.data.extend(sched.read_calendar(lambda: exact.execute()).data)
+
         # Only fetch names for peers on this user's own requests. Keep the
         # lookup bounded even when the same tutor appears in many rows.
         peer = "tutor" if view_role == "student" else "student"
@@ -1050,3 +1060,32 @@ def export_calendar(req_id: uuid.UUID, user: dict = Depends(get_current_user)):
     actor = user["sub"]
     row = sched.require_role(supabase, req_id, actor, get_user_roles(actor))
     return sched.calendar(row, req_id)
+
+
+class InboxAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["read", "dismiss"]
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+
+
+def inbox(response: Response, user: dict, action="list", ids=()):
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        data = supabase.rpc("notification_inbox", {
+            "actor": user["sub"], "action": action, "ids": [str(i) for i in ids]
+        }).execute().data
+    except Exception:
+        raise HTTPException(503, "Notifications are temporarily unavailable.") from None
+    if not isinstance(data, list):
+        raise HTTPException(404, "Notification no longer available.")
+    return data
+
+
+@app.get("/notifications")
+def list_notifications(response: Response, user: dict = Depends(get_current_user)):
+    return inbox(response, user)
+
+
+@app.post("/notifications")
+def update_notifications(body: InboxAction, response: Response, user: dict = Depends(get_current_user)):
+    return inbox(response, user, body.action, body.ids)

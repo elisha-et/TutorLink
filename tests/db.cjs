@@ -222,6 +222,15 @@ async function test() {
   await deny('select * from tutor_hours')
   await deny("select session_action(null,'cancel','{}')")
   await db.exec("reset role; set role service_role")
+  for(const role of ["anon","authenticated","service_role"]){
+    await db.exec("reset role; set role "+role)
+    await deny("select * from request_notifications")
+    await deny("insert into request_notifications default values")
+    if(role!=="service_role")await deny("select notification_inbox('"+owner+"','list','{}')")
+  }
+  const alerts=async(who,action="list",ids=[])=>(await rows(
+    "select notification_inbox('"+who+"','"+action+"','{"+ids.join(",")+"}') as payload"))[0].payload
+  const kinds=async(who,id)=>(await alerts(who)).filter(x=>x.request_id===id).map(x=>x.kind)
   const day = "(now() at time zone 'America/New_York')::date+2"
   const hours = {week:Array(7).fill([[600,720],[780,900]]),dates:{}}
   const saveHours = async (version, schedule) => (await rows(`select save_hours('${owner}',${version},'${JSON.stringify(schedule)}') ok`))[0].ok
@@ -253,6 +262,27 @@ async function test() {
   assert.equal(proposed.booking.start,times[0])
   assert.equal(await act(owner,"approve",{...key,revision:3}),"forbidden")
   assert.equal((await act(student,"approve",{...key,revision:3})).booking.start,times[4])
+  assert.deepEqual(await kinds(owner,a.id),["approved","requested"])
+  assert.deepEqual(await kinds(student,a.id),["proposed","confirmed"])
+  const reminders=async id=>rows("select kind,session_at,visible_at,expires_at from request_notifications where expires_at is not null and request_id='"+id+"'")
+  await db.exec("reset role")
+  const planned=await reminders(a.id)
+  assert.equal(planned.length,4)
+  for(const r of planned){
+    assert.equal(+r.session_at,Date.parse(times[4]))
+    assert.equal(r.session_at-r.visible_at,3600000*(r.kind==="hour"?1:24))
+    assert.equal(r.session_at-r.expires_at,r.kind==="hour"?0:3600000)
+  }
+  // Freeze the exact function clock without exposing a clock parameter on the RPC.
+  const fn=(await rows("select pg_get_functiondef('notification_inbox(uuid,text,uuid[])'::regprocedure) f"))[0].f
+  for(const [hours,kind] of [[25,null],[24,"day"],[1,"hour"],[0,null],[-1,null]]){
+    await db.exec(fn.replace("statement_timestamp()", "'"+times[4]+"'::timestamptz - ("+hours+")*interval '1 hour'"))
+    for(const who of [student,owner]){
+      const due=(await kinds(who,a.id)).filter(k=>["day","hour"].includes(k))
+      assert.deepEqual(due,kind?[kind]:[])
+    }
+  }
+  await db.exec(fn+"; set role service_role")
   const date = (await rows(`select (${day})::text d`))[0].d
   assert(await saveHours(1,{...hours,dates:{[date]:[]}}))
   assert.deepEqual(await slots(),[])
@@ -267,6 +297,43 @@ async function test() {
     dates:{[on(0)]:[[420,480]],[on(1)]:[[540,600]],[on(4)]:[[420,480]],[on(36)]:[[420,480]]}}
   // Confirm one session and leave another pending before narrowing the schedule.
   assert(await saveHours(2,hours))
+  await db.exec("reset role")
+  assert.deepEqual(await reminders(a.id),[])
+  assert.deepEqual(await kinds(owner,a.id),["cancelled","approved","requested"])
+  await db.exec("update profiles set roles='{student,tutor}' where id in ('"+student+"','"+owner+"'); set role service_role")
+  const test=await act(student,"request",request)
+  const slot={id:test.id,start:times[4],minutes:30}
+  await act(student,"propose",{...slot,revision:1})
+  await act(owner,"reject",{...slot,revision:2})
+  await act(owner,"propose",{...slot,revision:3})
+  await act(owner,"withdraw",{...slot,revision:4})
+  await act(owner,"decline",{...slot,revision:5})
+  assert.deepEqual(await kinds(student,test.id),["declined","withdrawn","proposed","rejected"])
+  assert.deepEqual(await kinds(owner,test.id),["proposed","requested"])
+  const legacy=async()=> (await rows("insert into help_requests(student_id,tutor_id,subject,status) values ('"+owner+"','"+student+"','private text','pending') returning id"))[0].id
+  const legacyId=await legacy()
+  await db.exec("update help_requests set status='accepted' where id='"+legacyId+"'; update help_requests set status='closed' where id='"+legacyId+"'")
+  assert.deepEqual(await kinds(student,legacyId),["closed","requested"])
+  assert.deepEqual(await kinds(owner,legacyId),["accepted"])
+  const snapshotIds=(await alerts(student)).map(x=>x.id)
+  const target=snapshotIds[0]
+  assert.deepEqual(await alerts(owner,"read",[target]),{missing:true})
+  await alerts(owner,"dismiss",[target])
+  assert.equal((await alerts(student))[0].read_at,null)
+  await alerts(student,"read",[target])
+  const saved=await alerts(student)
+  assert(saved[0].read_at && saved.some(x=>x.role==="student") && saved.some(x=>x.role==="tutor"))
+  assert(!JSON.stringify(saved).includes("private text"))
+  await db.exec("reset role; update profiles set roles='{student}' where id='"+student+"'; set role service_role")
+  assert(!(await alerts(student)).some(x=>x.role==="tutor"))
+  assert.deepEqual(await alerts(student,"read",[target]),{missing:true})
+  await db.exec("reset role; update profiles set roles='{student,tutor}' where id='"+student+"'; set role service_role")
+  const concurrent=await legacy()
+  await alerts(student,"dismiss",snapshotIds)
+  await alerts(student,"dismiss",snapshotIds)
+  assert.deepEqual((await alerts(student)).map(x=>x.request_id),[concurrent])
+  assert.equal((await rows("select status from help_requests where id='"+legacyId+"'"))[0].status,"closed")
+  console.log("Alert recipients, legacy transitions, role isolation, deduplication, reminder windows and snapshot clear passed")
   const booked=await act(student,"request",request)
   assert.equal((await act(owner,"accept",{id:booked.id,revision:1})).status,"accepted")
   const proposalResult=await act(student,"propose",{id:booked.id,revision:2,start:times[4],minutes:30})

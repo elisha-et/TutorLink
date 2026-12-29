@@ -1,7 +1,7 @@
 import SessionCalendar from "../components/SessionCalendar";
 import SessionCard from "../components/SessionCard";
-import {useState,useEffect} from "react";
-import {Link} from "react-router-dom";
+import {useState,useEffect,useRef} from "react";
+import {Link,useLocation} from "react-router-dom";
 import {ArrowUpRight,RotateCw} from "lucide-react";
 import {api,getContactInfo} from "../api";
 import {PeerAvatar} from "../components/Photo";
@@ -57,6 +57,14 @@ function RequestCard({row,role,update}) {
 }
 
 export default function Requests({role="student",compact=false}){
+  const location=useLocation();
+  const selected=compact?null:new URLSearchParams(location.search).get("request");
+  return <RequestList key={compact?role:location.key} role={role} compact={compact} selected={selected}/>;
+}
+
+function RequestList({role,compact,selected}){
+  const target=useRef(null);
+  const valid=selected&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(selected);
   const [items,setItems]=useState([]);
   const [status,setStatus]=useState("loading");
   const [filter,setFilter]=useState("All");
@@ -65,12 +73,18 @@ export default function Requests({role="student",compact=false}){
   useEffect(()=>{
     let live=true;
     setStatus("loading");
-    const read=()=>api.get("/help-requests?as_role="+role);
+    const read=()=>api.get("/help-requests?as_role="+role+(valid?"&focus_id="+selected:""));
     read().catch(e=>{if(!live||(e.response&&e.response.status<500))throw e;return read();}).then(({data})=>{
       if(live){setItems(data);setStatus("ready");}
     }).catch(()=>{if(live)setStatus("error");});
     return ()=>{live=false;};
-  },[role,attempt]);
+  },[role,attempt,selected,valid]);
+  useEffect(()=>{
+    if(status==="ready"&&target.current){
+      target.current.focus({preventScroll:true});
+      target.current.scrollIntoView({block:"center"});
+    }
+  },[status]);
   function update(id,status){
     setItems(rows=>rows.map(r=>r.id===id?{...r,status}:r));
     setNotice("Request "+status+" successfully!");
@@ -99,8 +113,8 @@ export default function Requests({role="student",compact=false}){
     return row.status==="accepted"?"upcoming":"awaiting";
   }
   function renderCard(row){
-    if(row.booking)return <SessionCard key={row.id+":"+row.booking.revision} row={row} role={role} changed={changed}/>;
-    return <RequestCard key={row.id} row={row} role={role} update={update}/>;
+    const card=row.booking?<SessionCard key={row.id+":"+row.booking.revision} row={row} role={role} changed={changed}/>:<RequestCard key={row.id} row={row} role={role} update={update}/>;
+    return selected===row.id?<div key={row.id} ref={target} className="request-target" tabIndex={-1} role="group" aria-label="Selected request">{card}</div>:card;
   }
   return <section className={compact?"recent":"page-shell"}>
     {compact?<div className="row-title"><h2>My sessions</h2>
@@ -113,6 +127,8 @@ export default function Requests({role="student",compact=false}){
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button>
     </div>}
     <div role="status">{status==="loading"?"Loading requests…":status==="error"?"Couldn’t load requests. Try refreshing.":notice}</div>
+    {status==="ready"&&selected&&!items.some(x=>x.id===selected)&&
+      <p role="status">That request is no longer available. Your other requests are shown below.</p>}
     {status==="ready"&&compact&&<SessionCalendar items={items} role={role} now={now} renderCard={renderCard}/>}
     {status==="ready"&&!compact&&!rows.length&&<div className="empty panel">
       <h3>{filter==="All"?"No requests yet":"No "+filter.toLowerCase()+" requests"}</h3>
