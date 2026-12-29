@@ -161,6 +161,58 @@ def check_photo_upload(page):
     assert not writes[-1].post_data_buffer
     print("Local photo preparation, consent, rejection, orientation, metadata and retry passed")
 
+def check_availability_setup(browser):
+    p=browser.new_page()
+    p.set_default_timeout(7000)
+    empty=[[] for _ in range(7)]
+    hours=dict(revision=0,week=empty,breaks=[])
+    def handler(route):
+        req=route.request
+        path=urlparse(req.url).path
+        if path=="/rest/v1/tutor_profiles" and req.method=="POST":
+            return route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*"})
+        if req.method!="GET":
+            return serve(route)
+        headers={"Access-Control-Allow-Origin":"*"}
+        if path=="/rest/v1/profiles":
+            return route.fulfill(json=[dict(id="student",roles=["tutor"],active_role="tutor",name="Test")],headers=headers)
+        if path=="/rest/v1/tutor_profiles":
+            return route.fulfill(json=[dict(bio="Tutor",course_codes=["MATH 156"],availability=["Monday"])],headers=headers)
+        if path=="/availability":
+            return route.fulfill(status=200 if hours else 503,json=hours,headers=headers)
+        if path=="/help-requests":
+            return route.fulfill(json=[],headers=headers)
+        return serve(route)
+    p.route("**/*",handler)
+    p.goto(origin+"/login")
+    p.locator("input[type=email]").fill(account["email"])
+    p.locator("input[type=password]").fill("synthetic-test")
+    p.locator("input[type=password]").press("Enter")
+    setup=p.locator(".checklist")
+    link=setup.get_by_text("Set your availability")
+    expect(link).to_have_attribute("href","/tutor/availability")
+    expect(p.get_by_text("Edit availability")).to_be_visible()
+    for week,end in [(empty,None),([[[540,540]]]+empty[1:],None),([[[540,600]]]+empty[1:],"2000-01-01")]:
+        hours.update(revision=1,week=week,ends_on=end)
+        p.reload()
+        expect(link).to_be_visible()
+    hours.update(ends_on=None,starts_on="2099-05-01")
+    p.reload()
+    expect(setup).to_contain_text("Weekly hours set · Starts")
+    hours.update(starts_on="2000-01-01",breaks=[["2000-01-01","2099-05-01"]])
+    p.reload()
+    expect(setup).to_contain_text("On break through")
+    hours.clear()
+    p.reload()
+    expect(setup.get_by_role("alert")).to_be_visible()
+    expect(link).to_have_count(0)
+    hours.update(revision=2,week=[[[540,600]]]+empty[1:])
+    setup.get_by_text("Retry").click()
+    expect(setup.get_by_text("Weekly hours set")).to_be_visible()
+    p.close()
+    print("Tutor setup, weekly hours, expiry, future dates, breaks and retry passed")
+
+
 def check_new_role(browser, first, choice):
     from io import BytesIO
     from PIL import Image
@@ -257,6 +309,7 @@ def check_guide(page, *, mobile=False, keyboard=False, smooth=True):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    check_availability_setup(browser)
     for first in ("student","tutor"):
         for choice in ("skip","share","none"):
             check_new_role(browser,first,choice)
