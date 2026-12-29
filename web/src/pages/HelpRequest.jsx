@@ -2,12 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams, useNavigate, Link } from "react-router-dom";
 import { api, getTutor } from "../api";
 
-function parseCSV(s) {
-  return (s || "")
-    .split(",")
-    .map((v) => v.trim())
-    .filter(Boolean);
-}
+import SlotPicker from "../components/SlotPicker";
 
 export default function HelpRequest() {
   const [searchParams] = useSearchParams();
@@ -18,7 +13,8 @@ export default function HelpRequest() {
   const tutorId = tutorIdFromUrl;
   const [course, setCourse] = useState("");
   const [description, setDescription] = useState("");
-  const [timesText, setTimesText] = useState("");
+  const [choice, choose] = useState(null);
+  const [attempt,retry]=useState(0);
   const [createdId, setCreatedId] = useState(null);
   const [err, setErr] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -34,7 +30,7 @@ export default function HelpRequest() {
     if (!tutorIdFromUrl) return;
     setLoadingTutor(true);
     setSelectedTutor(null);
-    setCourse("");
+    setCourse("");choose(null);
     setErr("");
     getTutor(tutorIdFromUrl).then(tutor => {
       if (!live) return;
@@ -63,13 +59,19 @@ export default function HelpRequest() {
       return;
     }
 
+    if(!choice)return;
+    if(Date.parse(choice.start)<=Date.now()){
+      setErr("That time has passed. Please choose another.");
+      choose(null);retry(n=>n+1);
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
         tutor_id: tutorId,
         ...(options.length ? {course_code: course} : {subject: course}),
         description: description.trim(),
-        preferred_times: parseCSV(timesText),
+        ...choice,
       };
       const { data } = await api.post("/help-requests", payload);
       setCreatedId(data.id);
@@ -78,6 +80,7 @@ export default function HelpRequest() {
         navigate("/student/requests");
       }, 2000);
     } catch (e) {
+      if(e.response?.status===409){choose(null);retry(n=>n+1);}
       setErr(typeof e.response?.data?.detail === "string" ? e.response.data.detail : "Failed to create help request");
     } finally {
       setSubmitting(false);
@@ -89,11 +92,11 @@ export default function HelpRequest() {
       <div className="page-header">
         <h1 className="page-title">Request Help</h1>
         <p className="page-sub">
-          Send a help request to a tutor. They'll respond to schedule a session.
+          Review the course and time. Your session is confirmed only when the tutor approves.
         </p>
       </div>
 
-      {createdId && <div className="notice success" role="status">Help request created successfully!</div>}
+      {createdId && <div className="notice success" role="status">Request sent. Waiting for tutor approval.</div>}
 
       <form onSubmit={onSubmit} className="form-card">
         <div className="course-controls">
@@ -127,31 +130,21 @@ export default function HelpRequest() {
             </span>
           </label>
 
-          <label className="label">
-            <span>Preferred Times</span>
-            <input
-              className="input"
-              placeholder="e.g., Mon 3-5pm, Wed 6-8pm, Weekends"
-              value={timesText}
-              onChange={(e) => setTimesText(e.target.value)}
-              disabled={submitting}
-            />
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Optional: When are you available? Separate multiple times with commas
-            </span>
-          </label>
+          {selectedTutor&&!createdId&&<SlotPicker key={tutorId+":"+attempt} tutor={tutorId} choice={choice} choose={choose}
+            initialSlot={attempt===0?searchParams.get("slot"):null}
+            initialDay={searchParams.get("day")||""} preferred={searchParams.get("at")??""} duration={+searchParams.get("minutes")}/>}
         </div>
 
-        {err && <div className="notice error">{err}</div>}
+        {err && <div role="alert" className="notice error">{err}</div>}
 
         <div style={{ display: "flex", gap: "12px", marginTop: "24px" }}>
           <button
             type="submit"
             className="btn btn-primary btn-lg"
-            disabled={!!createdId || submitting || !selectedTutor || !course}
+            disabled={!!createdId || submitting || !selectedTutor || !course || !choice}
             style={{ flex: 1 }}
           >
-            {submitting ? "Sending Request..." : "Send Help Request"}
+            {submitting ? "Sending Request..." : "Request this time"}
           </button>
           <Link
             to="/browse"

@@ -13,7 +13,7 @@ async function test() {
   const deny = sql => assert.rejects(db.exec(sql), /permission denied|row-level security/)
   const snapshot = () => rows(`select (select jsonb_agg(p order by id) from profiles p) profiles,
     (select jsonb_agg(to_jsonb(t)-'transcript_review_version'-'course_codes' order by id) from tutor_profiles t) tutors,
-    (select jsonb_agg(to_jsonb(h)-'course_code' order by id) from help_requests h) requests,
+    (select jsonb_agg(to_jsonb(h)-'course_code'-'booking' order by id) from help_requests h) requests,
     (select jsonb_agg(o order by name) from storage.objects o) files`)
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls;
@@ -167,6 +167,92 @@ async function test() {
   await db.exec("delete from profile_photos")
   assert.deepEqual(await rows("select * from request_photos"),[])
   assert.deepEqual(await rows("select * from directory_photos"),[])
+  await db.exec("set role authenticated")
+  await deny('select * from busy_periods')
+  await deny('select * from tutor_hours')
+  await deny("select session_action(null,'cancel','{}')")
+  await db.exec("reset role; set role service_role")
+  const day = "(now() at time zone 'America/New_York')::date+2"
+  const hours = {week:Array(7).fill([[600,720],[780,900]]),dates:{}}
+  const saveHours = async (version, schedule) => (await rows(`select save_hours('${owner}',${version},'${JSON.stringify(schedule)}') ok`))[0].ok
+  assert.equal(await saveHours(0,hours),true)
+  assert.equal(await saveHours(0,hours),false)
+  const slots = async () => (await rows(`select find_times(array['${owner}'::uuid],${day},1,60) times`))[0].times[owner] || []
+  const times = await slots()
+  assert.equal(times.length,6)
+  const act = async (actor, op, payload) => (await rows(`select session_action('${actor}','${op}','${JSON.stringify(payload)}') r`))[0].r
+  const request = {tutor_id:owner,subject:"Math",description:"",start:times[0],minutes:60}
+  assert.equal(await act(owner,"request",request),"forbidden")
+  const a = await act(student,"request",request)
+  const b = await act(external,"request",{...request,start:times[1]})
+  assert.equal((await slots()).length,6)
+  const key = {id:a.id,revision:1}
+  assert.equal(await act(student,"accept",key),"forbidden")
+  assert.equal(await act(external,"cancel",key),"forbidden")
+  await assert.rejects(db.exec(`update help_requests set status='accepted' where id='${a.id}'`),/Reload/)
+  assert.equal((await act(owner,"accept",key)).status,"accepted")
+  assert.equal(await act(owner,"accept",key),"stale")
+  assert.equal(await act(owner,"accept",{id:b.id,revision:1}),"unavailable")
+  assert.equal((await slots()).length,4)
+  await db.exec(`select save_hours('${external}',0,'${JSON.stringify(hours)}')`)
+  assert.equal(await act(student,"request",{...request,tutor_id:external,start:times[1]}),"conflict")
+  assert.equal(await act(owner,"request",{...request,tutor_id:external,start:times[1]}),"conflict")
+  assert.equal(await act(student,"request",{...request,start:"2000-10-10T10:00:00Z"}),"unavailable")
+  assert.equal(await act(student,"request",{...request,start:new Date(Date.parse(times[2])+60000).toISOString()}),"unavailable")
+  const proposed = await act(owner,"propose",{...key,revision:2,start:times[4],minutes:30})
+  assert.equal(proposed.booking.start,times[0])
+  assert.equal(await act(owner,"approve",{...key,revision:3}),"forbidden")
+  assert.equal((await act(student,"approve",{...key,revision:3})).booking.start,times[4])
+  const date = (await rows(`select (${day})::text d`))[0].d
+  assert(await saveHours(1,{...hours,dates:{[date]:[]}}))
+  assert.deepEqual(await slots(),[])
+  assert.equal((await rows("select * from busy_periods")).length,2)
+  assert.equal(await act(owner,"accept",{id:b.id,revision:1}),"unavailable")
+  assert.equal((await act(student,"cancel",{...key,revision:4})).status,"closed")
+  assert.deepEqual(await rows("select * from busy_periods"),[])
+  console.log("Booking grants, competing requests, approval, rescheduling, exceptions and cancellation passed")
+  const days=await rows(`select ((${day})+i)::text d from generate_series(0,39) i`)
+  const on=i=>days[i].d
+  const windowed={...hours,starts_on:on(1),ends_on:on(35),breaks:[[on(3),on(33)]],
+    dates:{[on(0)]:[[420,480]],[on(1)]:[[540,600]],[on(4)]:[[420,480]],[on(36)]:[[420,480]]}}
+  // Confirm one session and leave another pending before narrowing the schedule.
+  assert(await saveHours(2,hours))
+  const booked=await act(student,"request",request)
+  assert.equal((await act(owner,"accept",{id:booked.id,revision:1})).status,"accepted")
+  const proposalResult=await act(student,"propose",{id:booked.id,revision:2,start:times[4],minutes:30})
+  assert.equal(proposalResult.booking.proposal.by,"student")
+  assert(await saveHours(3,windowed))
+  const counts=async()=>rows(`select (slot at time zone 'America/New_York')::date::text d, count(*)::int n
+    from open_periods('${owner}',${day},40,60) group by 1 order by 1`)
+  assert.deepEqual(await counts(),[{d:on(1),n:1},{d:on(2),n:6},{d:on(34),n:6},{d:on(35),n:6}])
+  assert.equal(await act(owner,"approve",{id:booked.id,revision:3}),"unavailable")
+  assert.equal(await act(owner,"accept",{id:b.id,revision:1}),"unavailable")
+  assert.equal((await rows("select * from busy_periods")).length,4)
+  assert.equal(await act(student,"request",{...request,start:times[4]}),"unavailable")
+  assert.equal((await act(owner,"cancel",{id:booked.id,revision:3})).status,"closed")
+  assert(await saveHours(4,hours))
+  assert.deepEqual((await counts()).map(x=>x.d),[on(1),on(2),on(34),on(35)])
+  assert(await saveHours(5,{...windowed,ends_on:null,breaks:[]}))
+  assert.equal((await counts()).length,39)
+  assert(await saveHours(6,{...windowed,starts_on:on(1),ends_on:on(1)}))
+  assert.deepEqual(await counts(),[{d:on(1),n:1}])
+  console.log("Inclusive windows, custom exceptions, month break, stale writers and confirmed holds passed")
+  // Freeze just the clock used to bound the test calendar on both US transition days.
+  const source=read('supabase/migrations/20261229043224_availability_windows.sql')
+  const periods=source.slice(source.indexOf('create or replace function public.open_periods'),source.indexOf('revoke all on function'))
+  for(const [when,missing] of [['2027-03-14','02'],['2027-11-07','01']]){
+    await db.exec("reset role")
+    const clock="timestamptz '"+when+" 00:00:00+00'"
+    await db.exec(periods.replaceAll("clock_timestamp()",clock).replaceAll("now()",clock))
+    const shifted={week:Array(7).fill([[0,240],[540,630]]),dates:{}}
+    await db.exec(`update tutor_hours set hours='${JSON.stringify(shifted)}' where tutor='${owner}'`)
+    const dates=await rows(`select to_char(slot at time zone 'America/New_York','HH24:MI') local_time,
+      to_char(slot at time zone 'UTC','HH24:MI') utc_time from open_periods('${owner}','${when}',1,30)`)
+    assert(!dates.some(d=>d.local_time.startsWith(missing)))
+    assert.equal(dates.find(d=>d.local_time==='09:00').utc_time,missing==='02'?'13:00':'14:00')
+    assert.equal(new Set(dates.map(d=>d.local_time)).size,dates.length)
+  }
+  console.log("Eastern spring and fall transitions passed")
   await db.close()
   console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }

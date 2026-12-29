@@ -1,3 +1,4 @@
+import SessionCard from "../components/SessionCard";
 import {useState,useEffect} from "react";
 import {Link} from "react-router-dom";
 import {ArrowUpRight,RotateCw} from "lucide-react";
@@ -73,12 +74,31 @@ export default function Requests({role="student",compact=false}){
     setItems(rows=>rows.map(r=>r.id===id?{...r,status}:r));
     setNotice("Request "+status+" successfully!");
   }
+  const [now,tick]=useState(Date.now);
+  useEffect(()=>{
+    const timer=setInterval(()=>tick(Date.now()),30000);
+    return ()=>clearInterval(timer);
+  },[]);
+  function changed(data,op){
+    setItems(list=>list.map(r=>r.id===data.id?{...r,...data}:r));
+    tick(Date.now());
+    setNotice(({propose:"New time proposed.",reject:"New time declined.",withdraw:"Proposal withdrawn.",
+      approve:"New time confirmed.",accept:"Session confirmed.",cancel:"Cancelled.",decline:"Request declined."})[op]);
+  }
   const rows=items.filter(r=>filter==="All"||r.status===filter.toLowerCase());
   const tutor=role==="tutor";
-  const groups=tutor?
+  const groups=[["reply","New time to review"],["upcoming","Upcoming sessions"],["awaiting","Requests awaiting approval"],...(tutor?
     [["pending","Needs a response"],["accepted","Accepted"],["declined","Declined"],["closed","Closed"]]:
-    [["accepted","Ready to connect"],["pending","Pending"],["declined","Declined"],["closed","Closed"]];
+    [["accepted","Ready to connect"],["pending","Pending"],["declined","Declined"],["closed","Closed"]]),["history","Past sessions and expired requests"]];
+  function category(row){
+    if(!row.booking||!["accepted","pending"].includes(row.status))return row.status;
+    const b=row.booking;
+    if(Date.parse(b.start)+(row.status==="accepted"?b.minutes*60000:0)<=now)return "history";
+    if(b.proposal&&b.proposal.by!==role&&Date.parse(b.start)>now)return "reply";
+    return row.status==="accepted"?"upcoming":"awaiting";
+  }
   function renderCard(row){
+    if(row.booking)return <SessionCard key={row.id+":"+row.booking.revision} row={row} role={role} changed={changed}/>;
     return <RequestCard key={row.id} row={row} role={role} update={update}/>;
   }
   return <section className={compact?"recent":"page-shell"}>
@@ -98,15 +118,16 @@ export default function Requests({role="student",compact=false}){
         <><p>Choose your course and send a tutor your first request.</p>
           <Link className="link" to="/browse">Find a Tutor</Link></>)}
     </div>}
-    {status==="ready"&&(compact?groups.map(([value,label])=>{
-      const group=rows.filter(row=>row.status===value);
+    {status==="ready"&&groups.map(([value,label])=>{
+      const group=rows.filter(row=>category(row)===value);
+      if(["reply","upcoming","awaiting"].includes(value))group.sort((a,b)=>Date.parse(a.booking.start)-Date.parse(b.booking.start));
       if(!group.length)return null;
-      const active=value==="pending"||value==="accepted";
+      const limit=compact?(["closed","declined","history"].includes(value)?1:3):Infinity;
       return <section key={value} className="request-group">
         <h3>{label} <small>({group.length})</small></h3>
-        {group.slice(0,active?3:1).map(renderCard)}
-        {group.length>(active?3:1)&&<Link className="link" to={"/"+role+"/requests"}>View all requests</Link>}
+        {group.slice(0,limit).map(renderCard)}
+        {group.length>limit&&<Link className="link" to={"/"+role+"/requests"}>View all requests</Link>}
       </section>;
-    }):rows.map(renderCard))}
+    })}
   </section>;
 }

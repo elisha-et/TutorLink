@@ -33,6 +33,11 @@ def serve(route):
     elif url.path == "/tutors/search":
         queries.append(parse_qs(url.query).get("course",[""])[0])
         data = [tutor]
+    elif url.path == "/slots/synthetic":
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        day = datetime.now(ZoneInfo("America/New_York")).replace(hour=10, minute=0, second=0, microsecond=0)
+        data = [(day + timedelta(days=n)).isoformat() for n in (1, 35)]
     elif url.path == "/tutors/synthetic":
         data = tutor
     elif url.path == "/help-requests":
@@ -222,6 +227,34 @@ def check_new_role(browser, first, choice):
     p.close()
 
 
+def check_guide(page, *, mobile=False, keyboard=False, smooth=True):
+    menu = page.get_by_role("button", name="Menu", exact=True)
+    if mobile:
+        menu.tap()
+    link = page.locator("nav").get_by_text("How it Works")
+    link.wait_for()
+    page.evaluate("""() => {
+        window.guideSteps = [];
+        window.onscroll = () => window.guideSteps.push(scrollY);
+    }""")
+    if keyboard:
+        link.press("Enter")
+    elif mobile:
+        link.tap()
+    else:
+        link.click()
+    expect(page).to_have_url(origin+"/#how")
+    expect(page.locator("#how")).to_be_focused()
+    page.wait_for_function("Math.abs(document.querySelector('#how').getBoundingClientRect().top - 24) < 1.5",timeout=5000)
+    expect(page.locator("#guide-title")).to_be_in_viewport()
+    if mobile:
+        expect(menu).to_have_attribute("aria-expanded","false")
+    if smooth:
+        assert page.evaluate("guideSteps.some(y => y > 0 && y < scrollY - 2)")
+    else:
+        assert page.evaluate("guideSteps.every(y => y === 0 || Math.abs(y - scrollY) < 2)"), page.evaluate("guideSteps")
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     for first in ("student","tutor"):
@@ -242,8 +275,11 @@ with sync_playwright() as pw:
     page.reload()
     search = page.locator(".subject-search-input")
     assert len(queries)==0
-    page.locator("nav").get_by_text("How it Works").click()
-    expect(page.locator("#how")).to_be_in_viewport()
+    check_guide(page)
+    page.locator(".brand").first.click()
+    page.emulate_media(reduced_motion="reduce")
+    check_guide(page,keyboard=True,smooth=False)
+    page.emulate_media(reduced_motion="no-preference")
     page.locator(".brand").first.click()
     search.click()
     menu = page.get_by_role("listbox")
@@ -297,15 +333,46 @@ with sync_playwright() as pw:
     assert queries[-1] == "MATH 156"
     assert len(catalog_loads)==1
     print("Full catalog, virtual scroll, narrowing, keyboard selection and caching passed")
-    page.get_by_text("Request Help from Test Tutor").click()
+    def pick():
+        expect(page.get_by_text("Continue to request")).to_have_count(0)
+        expect(page.locator(".slot-times button")).to_have_count(0)
+        page.locator(".dates button:enabled").first.press("Enter")
+        page.get_by_role("button",name="10:00 AM",exact=True).press("Enter")
+        expect(page.get_by_text("Continue to request")).to_be_visible()
+    pick()
+    page.get_by_role("button",name="Next month").click()
+    expect(page.get_by_text("Continue to request")).to_have_count(0)
+    page.get_by_role("button",name="Previous month").click()
+    pick()
+    target = page.get_by_text("Continue to request").get_attribute("href")
+    assert "slot=" in target and "minutes=30" in target
+    page.get_by_text("Continue to request").click()
     page.get_by_text("Create an account",exact=True).click()
-    assert parse_qs(urlparse(page.url).query)["next"] == ["/student/request?q=MATH+156&tutor_id=synthetic"]
+    assert parse_qs(urlparse(page.url).query)["next"] == [target]
     page.locator(".auth-card a[href^='/login']").first.click()
     page.get_by_role("heading",name="Log in").wait_for()
     page.locator("input[type=email]").fill(account["email"])
     page.locator("input[type=password]").fill("synthetic-test")
     page.locator("input[type=password]").press("Enter")
-    expect(page).to_have_url(origin+"/student/request?q=MATH+156&tutor_id=synthetic")
+    expect(page).to_have_url(origin+target)
+    send = page.get_by_role("button",name="Request this time")
+    expect(send).to_be_enabled()
+    page.goto(origin+target.split("&slot=")[0]+"&slot=1")
+    expect(page.get_by_text("Your previous time",exact=False)).to_be_visible()
+    expect(send).to_be_disabled()
+    print("Profile calendar, login continuity and stale slot handling passed")
+    first = page.get_by_role("button",name="10:00 AM",exact=True)
+    first.press("Enter")
+    expect(send).to_be_enabled()
+    page.get_by_role("button",name="Next month").press("Enter")
+    expect(send).to_be_disabled()
+    if not first.count():
+        page.get_by_role("button",name="Next month").press("Enter")
+    first.press("Enter")
+    expect(send).to_be_enabled()
+    page.get_by_role("button",name="60 min").press("Enter")
+    expect(send).to_be_disabled()
+    print("Keyboard calendar navigation and clearing stale selections passed")
     check_photo_upload(page)
     photo_reads.clear()
     with page.expect_response(lambda r: r.url.endswith("/photos/tutors/synthetic") and r.status==204):
@@ -369,7 +436,10 @@ with sync_playwright() as pw:
     mobile = browser.new_page(viewport={"width":375,"height":740},is_mobile=True,has_touch=True)
     mobile.route("**/*", serve)
     mobile.goto(origin)
-    field = mobile.get_by_role("combobox")
+    check_guide(mobile,mobile=True)
+    mobile.locator(".brand").first.tap()
+    print("Guide smooth scroll, keyboard, reduced motion and mobile menu passed")
+    field = mobile.get_by_role("combobox",name="Howard course")
     field.tap()
     popup = mobile.get_by_role("listbox")
     expect(mobile.get_by_role("option").first).to_have_attribute("aria-setsize","2549")

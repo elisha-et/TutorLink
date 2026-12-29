@@ -7,6 +7,8 @@
 # - Transcript upload and AI verification (Phase 2)
 # Note: Auth is handled by Supabase, not this API
 
+import scheduling as sched
+from datetime import date
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File
 from fastapi.responses import FileResponse
 from catalog import SOURCE, COURSES, canonical, matches, public_tutor
@@ -127,7 +129,8 @@ def get_user_roles(user_id: str) -> List[str]:
     if not supabase:
         raise HTTPException(status_code=500, detail="Supabase not configured")
     
-    profile_response = supabase.table("profiles").select("role, roles, active_role").eq("id", user_id).single().execute()
+    profile_response = sched.read_calendar(lambda: supabase.table("profiles").select(
+        "role, roles, active_role").eq("id", user_id).single().execute())
     if not profile_response.data:
         raise HTTPException(status_code=404, detail="User profile not found")
     
@@ -179,7 +182,8 @@ class HelpReqIn(BaseModel):
     subject: str = ""  # legacy clients and unmapped listings
     course_code: Optional[str] = None
     description: str = ""
-    preferred_times: list[str] = []
+    start: sched.AwareDatetime | None = None
+    minutes: sched.Duration = 30
 
 class HelpReqUpdate(BaseModel):
     status: str  # "pending" | "accepted" | "declined" | "closed"
@@ -206,6 +210,7 @@ def viewer_id(response: Response, authorization: Optional[str] = Header(None)):
 @app.get("/tutors/search")
 def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
                   availability: Optional[str] = None, verified_only: bool = False,
+                  day: date | None = None, at: int | None = None, minutes: int = 30,
                   viewer: Optional[str] = Depends(viewer_id)):
     term = (course or subject or "").strip()
     when = (availability or "").strip().lower()
@@ -216,11 +221,17 @@ def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
         if canonical(term):
             query = query.contains("course_codes", [canonical(term)])
         rows = query.execute().data
-        return [t for t in map(public_tutor, rows)
+        results = [t for t in map(public_tutor, rows)
                 if t["tutor_id"] != viewer and matches(t, term, verified_only)
                 and (not when or any(when in slot.lower() for slot in t["availability"] if slot))]
     except Exception:
         raise HTTPException(503, "Tutor search unavailable. Please retry.")
+
+
+    if day:
+        times = sched.find(supabase, [t["tutor_id"] for t in results], day, 1, minutes, at)
+        return [dict(t, first_slot=times[t["tutor_id"]][0]) for t in results if times.get(t["tutor_id"])]
+    return results
 
 
 @app.get("/tutors/{tutor_id}")
@@ -609,24 +620,16 @@ def create_help_request(
         label = body.subject.strip()
         if body.course_code is not None or not label or label not in tutor["legacy"]:
             raise HTTPException(400, "Select an existing listing from this tutor")
-    # Create the help request
-    try:
-        response = supabase.table("help_requests").insert({
-            "student_id": student_id,
-            "tutor_id": str(body.tutor_id),
-            "subject": label,
-            "course_code": code,
-            "description": body.description,
-            "preferred_times": body.preferred_times,
-            "status": "pending",
-        }).execute()
-        
-        return {"id": response.data[0]["id"], "status": "pending"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail="Operation failed. Please retry.")
+    if not body.start:
+        raise HTTPException(400, "Choose a time on the tutor’s calendar. Reload if necessary.")
+    return sched.action(supabase, student_id, "request", dict(
+        tutor_id=str(body.tutor_id), subject=label, course_code=code, description=body.description,
+        start=body.start.isoformat(), minutes=body.minutes))
+
 
 @app.get("/help-requests")
 def list_help_requests(
+    response_headers: Response,
     status: Optional[str] = Query(None),
     as_role: Optional[str] = Query(None, description="View requests as 'student' or 'tutor'"),
     current_user: dict = Depends(get_current_user),
@@ -644,6 +647,7 @@ def list_help_requests(
     
     user_id = current_user.get("sub")
     
+    response_headers.headers["Cache-Control"] = "private, no-store"
     # Get user's roles and determine which view to show
     user_roles = get_user_roles(user_id)
     
@@ -695,6 +699,7 @@ def list_help_requests(
                 "course_code": hr.get("course_code"),
                 "description": hr.get("description", ""),
                 "status": hr["status"],
+                "booking": hr.get("booking"),
                 "preferred_times": hr.get("preferred_times") or [],
                 "created_at": hr.get("created_at"),
             }
@@ -736,6 +741,8 @@ def update_help_request(
         raise HTTPException(status_code=404, detail="Help request not found")
     
     hr = hr_response.data
+    if hr.get("booking"):
+        raise HTTPException(409, "Use the session controls. Reload to continue.")
     
     # Get user's roles
     user_roles = get_user_roles(user_id)
@@ -794,6 +801,9 @@ def get_contact_info(
     if user_id not in [hr["student_id"], hr["tutor_id"]]:
         raise HTTPException(status_code=403, detail="You are not part of this request")
     
+    if hr.get("booking") and sched.ended(hr["booking"]):
+        raise HTTPException(403, "This session has ended.")
+
     # Get both profiles
     try:
         student_profile = supabase.table("profiles").select("name, phone").eq("id", hr["student_id"]).single().execute()
@@ -953,3 +963,59 @@ async def save_photo(request: Request, owner: dict = Depends(photo_owner)):
 @app.delete("/me/photo/{audience}", status_code=204)
 def remove_photo(request: Request, owner: dict = Depends(photo_owner)):
     return commit_photo(owner, request.headers.get("x-photo-revision"), "remove", "private")
+
+@app.get("/availability")
+def my_hours(response: Response, user: dict = Depends(get_current_user)):
+    uid = user["sub"]
+    if not user_has_role(uid, "tutor"):
+        raise HTTPException(403, "Tutor role required.")
+    response.headers["Cache-Control"] = "private, no-store"
+    rows = supabase.table("tutor_hours").select("hours,revision").eq("tutor", uid).execute().data
+    if not rows:
+        return dict(revision=0, week=[[] for _ in range(7)], dates={},
+                    starts_on=str(sched.today()), ends_on=None, breaks=[])
+    hours = rows[0]["hours"]
+    hours["dates"] = {k:v for k,v in hours["dates"].items() if k >= str(sched.today())}
+    hours.setdefault("starts_on", str(sched.today()))
+    hours.setdefault("ends_on", None)
+    hours.setdefault("breaks", [])
+    return dict(**hours, revision=rows[0]["revision"])
+
+
+@app.put("/availability")
+def set_hours(body: sched.Hours, user: dict = Depends(get_current_user)):
+    uid = user["sub"]
+    if not user_has_role(uid, "tutor"):
+        raise HTTPException(403, "Tutor role required.")
+    schedule = body.normalized()
+    if not sched.rpc(supabase, "save_hours", dict(actor=uid, expected=body.revision, schedule=schedule)):
+        raise HTTPException(409, "Your hours changed elsewhere. Reload before editing.")
+    return dict(**schedule, revision=body.revision+1)
+
+
+@app.get("/slots/{tutor_id}")
+def slots(tutor_id: uuid.UUID, response: Response, day: date | None = None,
+          minutes: int = 30, days: int = Query(14, ge=1, le=61)):
+    response.headers["Cache-Control"] = "no-store"
+    uid = str(tutor_id)
+    listing = sched.read_calendar(lambda: supabase.table("course_tutors").select("id").eq("id", uid).execute().data)
+    if not listing:
+        raise HTTPException(404, "Tutor unavailable.")
+    return sched.find(supabase, [uid], day or sched.today(), days, minutes).get(uid, [])
+
+
+@app.post("/sessions/{req_id}")
+def session_action(req_id: uuid.UUID, body: sched.Action, user: dict = Depends(get_current_user)):
+    actor = user["sub"]
+    sched.require_role(supabase, req_id, actor, get_user_roles(actor))
+    if body.op == "propose" and (not body.start or not body.minutes):
+        raise HTTPException(400, "Choose a time and duration.")
+    return sched.action(supabase, actor, body.op, dict(id=str(req_id),
+                        **body.model_dump(mode="json", exclude={"op"})))
+
+
+@app.get("/sessions/{req_id}/calendar")
+def export_calendar(req_id: uuid.UUID, user: dict = Depends(get_current_user)):
+    actor = user["sub"]
+    row = sched.require_role(supabase, req_id, actor, get_user_roles(actor))
+    return sched.calendar(row, req_id)

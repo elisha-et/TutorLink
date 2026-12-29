@@ -1,5 +1,5 @@
-import {createElement,useEffect,useState} from "react";
-import {Link,useNavigate,useLocation} from "react-router-dom";
+import {createElement,useEffect,useRef,useState} from "react";
+import {Link,useNavigate,useLocation,useNavigationType} from "react-router-dom";
 import {ArrowRight,BookOpen,ContactRound,FileText,Search,UserRound} from "lucide-react";
 import {CourseBox,CatalogSource} from "../components/Courses";
 import {useAuth} from "../auth";
@@ -14,7 +14,7 @@ const steps=[
 const features=[
   [BookOpen,"Howard courses","Look up the exact class on your syllabus, from MATH 156 to CHEM 141."],
   [UserRound,"Tutor profiles","Read a tutor’s introduction, see the courses they offer and check when they’re available."],
-  [FileText,"Help requests","Suggest times when you ask for help and follow each request from your dashboard."],
+  [FileText,"Help requests","Select a time when you ask for help and follow each request from your dashboard."],
   [ContactRound,"Contact after acceptance","Phone numbers and scheduling links stay private until a tutor accepts a request."]
 ];
 
@@ -22,16 +22,22 @@ export default function Home(){
   const {user,loading}=useAuth();
   const nav=useNavigate();
   const {hash,key}=useLocation();
+  const navigation=useNavigationType();
+  const landingReady=useRef(false);
   const [query,setQuery]=useState("");
   function go(code){nav(code.trim()?"/browse?q="+encodeURIComponent(code.trim()):"/browse");}
   useEffect(()=>{
     if(loading)return;
+    // Only animate links within an already visible landing page.
+    const onPage=landingReady.current&&navigation!=="POP";
+    landingReady.current=!user;
     if(hash==="#how"&&!user){
       const section=document.getElementById("how");
       section?.focus({preventScroll:true});
-      section?.scrollIntoView();
+      const smooth=onPage&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      section?.scrollIntoView({behavior:smooth?"smooth":"instant",block:"start"});
     }else window.scrollTo(0,0);
-  },[hash,key,loading,user]);
+  },[hash,key,loading,user,navigation]);
   if(loading)return <p role="status">Loading…</p>;
   if(user){
     const role=user.activeRole||user.role;
@@ -43,7 +49,7 @@ export default function Home(){
       <p className="greeting">Welcome back{firstName&&<>, <em>{firstName}</em></>}.</p>
       <div className={tutor?"desk":"student-desk"}>
         <Requests role={role} compact key={role+user.id}/>
-        {tutor&&<TutorSetup key={user.id} user={user}/>}
+        {tutor&&<div><Link className="btn" to="/tutor/availability">Edit availability</Link><TutorSetup key={user.id} user={user}/></div>}
       </div>
     </div>;
   }

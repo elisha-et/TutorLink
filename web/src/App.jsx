@@ -1,3 +1,5 @@
+import Availability from "./pages/Availability";
+import "./schedule.css";
 // src/App.jsx
 import {useEffect} from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
@@ -23,7 +25,7 @@ export default function App() {
   const {pathname}=useLocation();
   useEffect(()=>{if(pathname!=="/")window.scrollTo(0,0);},[pathname]);
   return (<>
-    {import.meta.env.VITE_REVIEW_MODE === "true" && <div className="review" role="note">Phase 2 preview · Synthetic profiles only · Use demo accounts and fictional photos</div>}
+    {import.meta.env.VITE_REVIEW_MODE === "true" && <div className="review" role="note">Phase 3 preview · Synthetic profiles only · Use demo accounts and fictional photos</div>}
     <NavBar/>
     <main>
       <Routes>
@@ -37,7 +39,7 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
 
-        {/* Tutor routes */}
+        <Route path="/tutor/availability" element={<ProtectedRoute needRole="tutor"><Availability/></ProtectedRoute>}/>
         <Route
           path="/tutor/profile"
           element={
