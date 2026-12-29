@@ -1,3 +1,4 @@
+import { MicrosoftButton } from "../components/Microsoft";
 import { destination } from "../destination";
 import { useState, useEffect } from "react";
 import { useAuth } from "../auth";
@@ -86,6 +87,7 @@ export default function Login() {
         <h1 className="auth-title">Log in</h1>
         <p className="auth-sub">Use your Howard email to continue.</p>
 
+        <MicrosoftButton next={from}/>
         <form onSubmit={onSubmit} className="form-grid">
           <label className="label">
             <span>Email</span>
