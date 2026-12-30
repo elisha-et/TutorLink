@@ -461,9 +461,42 @@ def check_inbox(browser, width):
     print("Dual-role inbox, exact navigation, dismiss, clear, recovery, stale target passed",width)
 
 
+def check_ratings(browser,width):
+    p=browser.new_page(viewport={"width":width,"height":815})
+    p.set_default_timeout(6000)
+    def rated(name,value):
+        stats=dict(average=value,count=2 if value else 0,completed=3)
+        course=dict(tutor["courses"][0],matched=True,rating=stats)
+        return dict(tutor,tutor_id=name,name=name,courses=[course],rating=dict(average=4.5,count=4,completed=5))
+    def handler(route):
+        path=urlparse(route.request.url).path
+        if path=="/tutors/search":
+            return route.fulfill(json=[rated("One",3),rated("New",None),rated("Two",5)],headers={"Access-Control-Allow-Origin":"*"})
+        if path=="/tutors/Two":
+            return route.fulfill(json=rated("Two",5),headers={"Access-Control-Allow-Origin":"*"})
+        return serve(route)
+    p.route("**/*",handler)
+    p.goto(origin+"/browse?q=MATH%20156")
+    cards=p.locator(".profile-card")
+    expect(cards.nth(1)).to_contain_text("No reviews yet")
+    expect(cards.first).to_contain_text("3.0/5 · 2 reviews")
+    p.locator(".rating-sort select").select_option("rating")
+    expect(cards.locator("h3")).to_have_text(["Two","New","One"])
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    cards.first.click()
+    expect(p.locator(".intro .rating")).to_contain_text("4.5/5 · 4 reviews")
+    expect(p.locator(".course-list .rating")).to_contain_text("5.0/5 · 2 reviews")
+    p.get_by_role("button",name="Use dark mode").click()
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    p.close()
+    print("Course-specific sorting, unrated position and overall rating passed",width)
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
-    for w in (375,1360):check_inbox(browser,w)
+    for w in (375,1360):
+        check_ratings(browser,w)
+        check_inbox(browser,w)
     for role in ("student","tutor"):
         for width in (375,1360):check_calendar(browser,role,width)
     check_availability_setup(browser)

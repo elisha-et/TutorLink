@@ -11,7 +11,7 @@ import scheduling as sched
 from datetime import date
 from fastapi import FastAPI, Depends, HTTPException, Header, Query, UploadFile, File
 from fastapi.responses import FileResponse
-from catalog import SOURCE, COURSES, canonical, matches, public_tutor
+from catalog import SOURCE, COURSES, canonical, matches, public_tutor, resolve
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
@@ -207,6 +207,31 @@ def viewer_id(response: Response, authorization: Optional[str] = Header(None)):
     return None if authorization is None else get_current_user(authorization)["sub"]
 
 
+def with_ratings(tutors, term=""):
+    if not tutors:
+        return tutors
+    try:
+        summaries = supabase.rpc("tutor_ratings", {
+            "tutors": [t["tutor_id"] for t in tutors]
+        }).execute().data
+        if not isinstance(summaries, dict):
+            raise ValueError()
+    except Exception:
+        # A rating outage must not break the directory or look like no reviews.
+        for tutor in tutors:
+            tutor["ratings_unavailable"] = True
+        return tutors
+    matching = resolve(term)
+    empty = dict(average=None, count=0, completed=0)
+    for tutor in tutors:
+        stats = summaries.get(tutor["tutor_id"], {})
+        tutor["rating"] = stats.get("overall", empty)
+        for course in tutor["courses"]:
+            course["rating"] = stats.get(course["code"], empty)
+            course["matched"] = course["code"] in matching
+    return tutors
+
+
 @app.get("/tutors/search")
 def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
                   availability: Optional[str] = None, verified_only: bool = False,
@@ -230,8 +255,8 @@ def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
 
     if day:
         times = sched.find(supabase, [t["tutor_id"] for t in results], day, 1, minutes, at)
-        return [dict(t, first_slot=times[t["tutor_id"]][0]) for t in results if times.get(t["tutor_id"])]
-    return results
+        results = [dict(t, first_slot=times[t["tutor_id"]][0]) for t in results if times.get(t["tutor_id"])]
+    return with_ratings(results, term)
 
 
 @app.get("/tutors/{tutor_id}")
@@ -240,7 +265,7 @@ def get_tutor(tutor_id: str, viewer: Optional[str] = Depends(viewer_id)):
         row = supabase.table("course_tutors").select(FIELDS).eq("id", tutor_id).single().execute().data
         if row["id"] == viewer:
             raise HTTPException(404, "Tutor not found")
-        return public_tutor(row)
+        return with_ratings([public_tutor(row)])[0]
     except Exception:
         raise HTTPException(404, "Tutor not found")
 
@@ -610,6 +635,8 @@ def create_help_request(
     if not rows:
         raise HTTPException(400, "Choose another tutor")
     tutor = public_tutor(rows[0])
+    if body.course_code and body.subject and canonical(body.subject) != canonical(body.course_code):
+        raise HTTPException(400, "Choose exactly one course")
     code = None
     if rows[0].get("course_codes") is not None:
         code = canonical(body.course_code or body.subject)
@@ -719,6 +746,17 @@ def list_help_requests(
             item[peer + "_name"] = names.get(other_id) or "Unknown"
             items.append(item)
         
+        accepted = [str(r["id"]) for r in items if r["status"] == "accepted" and r["booking"]]
+        if accepted:
+            try:
+                states = supabase.rpc("outcome_state", {"actor": user_id, "ids": accepted}).execute().data
+                if not isinstance(states, dict):
+                    raise ValueError()
+                for item in items:
+                    item["outcome"] = states.get(str(item["id"]))
+            except Exception:
+                for item in items:
+                    item["outcome_unavailable"] = True
         return items
     except HTTPException:
         raise
@@ -1089,3 +1127,29 @@ def list_notifications(response: Response, user: dict = Depends(get_current_user
 @app.post("/notifications")
 def update_notifications(body: InboxAction, response: Response, user: dict = Depends(get_current_user)):
     return inbox(response, user, body.action, body.ids)
+
+
+class SessionReport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    op: Literal["report", "follow_up", "rate"]
+    round: int = Field(strict=True, ge=1, le=2147483647)
+    choice: int = Field(strict=True, ge=0, le=5)
+
+
+@app.post("/sessions/{req_id}/outcome")
+def record_outcome(req_id: uuid.UUID, body: SessionReport, response: Response,
+                   user: dict = Depends(get_current_user)):
+    response.headers["Cache-Control"] = "private, no-store"
+    if body.choice not in (range(1, 6) if body.op == "rate" else (0, 1)):
+        raise HTTPException(422, "Invalid response")
+    try:
+        result = supabase.rpc("outcome_action", dict(
+            actor=user["sub"], target=str(req_id), op=body.op, expected=body.round, choice=body.choice
+        )).execute().data
+    except Exception:
+        raise HTTPException(503, "Could not confirm the change. Refresh your requests.") from None
+    if result == "forbidden":
+        raise HTTPException(403, "This action is unavailable.")
+    if not isinstance(result, dict):
+        raise HTTPException(409, "This session has changed or isn’t eligible. Refresh your requests.")
+    return result

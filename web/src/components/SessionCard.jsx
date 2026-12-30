@@ -1,3 +1,4 @@
+import SessionOutcome from "./SessionOutcome";
 import {useAuth} from "../auth";
 import {useState} from "react";
 import {api,getContactInfo} from "../api";
@@ -5,7 +6,7 @@ import {PeerAvatar} from "./Photo";
 import SlotPicker from "./SlotPicker";
 import {sessionTime,problem} from "../dates";
 
-export default function SessionCard({row,role,changed}){
+export default function SessionCard({row,role,changed,reload}){
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [contact,setContact]=useState(null);
@@ -20,12 +21,13 @@ export default function SessionCard({row,role,changed}){
   const pending=row.status==="pending";
   const booked=row.status==="accepted";
   const started=Date.parse(b.start)<=Date.now();
-  const ended=Date.parse(b.start)+b.minutes*60000<=Date.now();
+  const ended=!!row.outcome||Date.parse(b.start)+b.minutes*60000<=Date.now();
   const active=(booked&&!ended)||(pending&&!started);
   const proposal=b.proposal;
   const mine=proposal?.by===role;
   const expired=proposal&&Date.parse(proposal.start)<=Date.now();
-  const label=booked?(ended?"Ended":started?"In session":"Confirmed"):
+  const outcomeLabel={completed:"Completed",missed:"Missed",disputed:"Needs resolution",awaiting:"Awaiting confirmation"}[row.outcome?.status];
+  const label=booked?(ended?(outcomeLabel||"Ended"):started?"In session":"Confirmed"):
     pending?(started?"Expired":"Pending"):row.status==="closed"?"Cancelled":"Declined";
   const url="/sessions/"+row.id;
   async function act(op){
@@ -55,11 +57,11 @@ export default function SessionCard({row,role,changed}){
     <div className="intro">
       <PeerAvatar role={role} row={row} active={active}/>
       <div><small>{student?"Tutor":"Student"} · {name}</small><h3>{row.subject}</h3></div>
-      <span className={"status "+row.status}>{label}</span>
+      <span className={"status "+(row.outcome?.status||row.status)}>{label}</span>
     </div>
     <strong className="session-date">{sessionTime(b)}</strong>
     {row.description&&<p>{row.description}</p>}
-    {!active&&<p>{label==="Expired"?"The requested time passed without confirmation.":b.cancelled_by?"Cancelled by the "+b.cancelled_by+".":label+"."}</p>}
+    {booked&&ended?<SessionOutcome row={row} role={role} changed={changed} reload={reload}/>:!active&&<p>{label==="Expired"?"The requested time passed without confirmation.":b.cancelled_by?"Cancelled by the "+b.cancelled_by+".":label+"."}</p>}
     {active&&!started&&<>
       {proposal?<div className="proposal">
         <strong>{mine?"You proposed":"New time proposed by the "+peer}</strong>

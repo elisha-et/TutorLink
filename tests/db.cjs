@@ -370,6 +370,83 @@ async function test() {
     assert.equal(new Set(dates.map(d=>d.local_time)).size,dates.length)
   }
   console.log("Eastern spring and fall transitions passed")
+  await db.exec("reset role")
+  for (const role of ["anon","authenticated","service_role"]){
+    await db.exec("reset role;set role "+role)
+    await deny("select * from session_outcomes")
+    await deny("insert into session_outcomes default values")
+    if(role!=="service_role"){
+      await deny("select outcome_state('"+student+"','{}')")
+      await deny("select outcome_action('"+owner+"','"+a.id+"','report',1,1)")
+      await deny("select tutor_ratings('{}')")
+    }
+  }
+  const value=async expr=>(await rows("select "+expr+" as result"))[0].result
+  const make=async(course="MATH 156",hours=-3,status="accepted",peer=owner)=>value("gen_random_uuid()").then(async id=>{
+      await db.exec(`insert into help_requests(id,student_id,tutor_id,subject,course_code,status,booking)
+        values ('${id}','${student}','${peer}','Session',${course?"'"+course+"'":"null"},'${status}',
+          jsonb_build_object('start',now()+interval '${hours} hours','minutes',60,'revision',2))`)
+      return id
+    })
+  const report=(actor,id,op="report",choice=1,round=1)=>value(`outcome_action('${actor}','${id}','${op}',${round},${choice})`)
+  const outcomeState=async(actor,id)=>(await value(`outcome_state('${actor}','{${id}}')`))[id]
+  const stats=async()=>(await value(`tutor_ratings('{${owner}}')`))[owner]
+  const one=await make()
+  assert.equal((await outcomeState(student,one)).status,"awaiting")
+  assert.equal(await outcomeState(external,one),undefined)
+  assert.equal(await report(external,one),"forbidden")
+  assert.equal(await report(student,await make("MATH 156",-2,"accepted",student)),"forbidden")
+  for(const id of [await make("MATH 156",1),await make("MATH 156",-0.5),await make("MATH 156",-3,"pending"),booked.id,legacyId])
+    assert.equal(await report(student,id),"ineligible")
+  assert.deepEqual(await kinds(student,one),["attendance"])
+  assert.equal((await report(student,one,"follow_up")).follow_up,true)
+  assert.equal((await outcomeState(owner,one)).follow_up,false)
+  assert.equal((await report(student,one)).status,"awaiting")
+  assert.equal(await report(student,one,"report",0),"stale")
+  assert.equal((await outcomeState(owner,one)).answer,null)
+  assert.deepEqual(await kinds(student,one),[])
+  assert.equal(await report(student,one,"rate",5),"ineligible")
+  assert.equal((await report(owner,one,"report",0)).status,"disputed")
+  for(const actor of [owner,student]){
+    assert.equal((await outcomeState(actor,one)).answer,null)
+    assert.deepEqual(await kinds(actor,one),["reconfirm"])
+  }
+  assert.equal(await report(owner,one),"stale")
+  assert.equal(await report(student,one,"rate",4,2),"ineligible")
+  await report(owner,one,"report",0,2)
+  assert.equal((await report(student,one,"report",1,2)).status,"disputed")
+  assert.deepEqual(await kinds(student,one),[])
+  assert.equal(await stats(),undefined)
+  await report(student,one,"report",1,3)
+  assert.equal((await report(owner,one,"report",1,3)).status,"completed")
+  assert.deepEqual(await kinds(student,one),["review"])
+  assert.equal(await report(owner,one,"rate",3,3),"forbidden")
+  for(const score of [0,6,-1])assert.equal(await report(student,one,"rate",score,3),"invalid")
+  assert.equal((await report(student,one,"rate",5,3)).stars,5)
+  assert.equal(await report(student,one,"rate",1,3),"ineligible")
+  assert.equal((await outcomeState(owner,one)).stars,null)
+  assert.deepEqual(await kinds(student,one),[])
+  assert.equal((await report(student,one,"follow_up",0,3)).stars,5)
+  const missed=await make()
+  await report(owner,missed,"report",0)
+  assert.equal((await report(student,missed,"report",0)).status,"missed")
+  assert.equal(await report(student,missed,"rate",2),"ineligible")
+  for(const [code,stars] of [["MATH 156",4],["CHEM 141",1],["CHEM 141",null],["MATH 157",null]]){
+    const id=await make(code)
+    await report(owner,id)
+    assert.equal((await report(student,id)).can_rate,true)
+    if(stars)await report(student,id,"rate",stars)
+  }
+  const summary=await stats()
+  assert.deepEqual(summary.overall,{average:3.33,count:3,completed:5})
+  assert.deepEqual(summary["MATH 156"],{average:4.5,count:2,completed:2})
+  assert.deepEqual(summary["MATH 157"],{average:null,count:0,completed:1})
+  assert.deepEqual(summary["CHEM 141"],{average:1,count:1,completed:2})
+  const earlier=await make(null)
+  await report(student,earlier)
+  assert.equal((await report(owner,earlier)).status,"completed")
+  assert.equal(await report(student,earlier,"rate",5),"ineligible")
+  console.log("Attendance eligibility, private answers, conflict rounds, reminders, review integrity and weighted ratings passed")
   await db.close()
   console.log('Passed migration preservation, owner edits, stale client, storage, catalog, grant and domain checks')
 }

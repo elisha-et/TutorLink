@@ -1,3 +1,4 @@
+import {Rating} from "./Rating";
 import {useCallback, useId, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {defaultRangeExtractor, useVirtualizer} from "@tanstack/react-virtual";
 import {clean, useCatalog} from "../useCatalog";
@@ -148,11 +149,12 @@ export function CatalogSource() {
   </small>;
 }
 
-export function CourseList({tutor}) {
+export function CourseList({tutor,showRatings=false}) {
   if (!tutor.courses?.length)
     return <p>{tutor.legacy?.length ? "Earlier listing · " + tutor.legacy.join(", ") : "No courses listed"}</p>;
   return <ul className="course-list">{tutor.courses.map(c =>
     <li key={c.code}><strong>{c.code}</strong> {c.title}
+      {showRatings&&<Rating stats={c.rating}/>}
       {c.verified && <span className="course-verified">
         {import.meta.env.VITE_REVIEW_MODE === "true" ? "Demo verified" : "Verified"}
       </span>}
