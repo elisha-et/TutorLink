@@ -66,15 +66,24 @@ def assisted(rows):
         message, = [x for x in result['output'] if x['type']=='message']
         part, = message['content']
         parsed = json.loads(part['text'])
-        if (result['status']=='completed' and part['type']=='output_text'
+        if (re.fullmatch(r'gpt-6-luna(?:-[0-9]{4}-[0-9]{2}-[0-9]{2})?',result['model'])
+                and result['status']=='completed' and part['type']=='output_text'
                 and parsed=={'grades':[row[-1] for row in rows]}):
-            return
+            usage = {k: result['usage'][k] for k in ('input_tokens','output_tokens','total_tokens')}
+            if (all(type(v) is int and v>=0 for v in usage.values())
+                    and usage['input_tokens']+usage['output_tokens']==usage['total_tokens']):
+                return dict(model=result['model'], **usage)
+    except httpx.HTTPStatusError as exc:
+        status=exc.response.status_code
+        reason={401:'Check the staging API key.',403:'Check model and Responses permissions.',
+                404:'Check availability of gpt-6-luna.',429:'Check project limits and quota.'}
+        raise HTTPException(502, f"OpenAI returned HTTP {status}. "+reason.get(status,'The check could not finish.')) from None
     except Exception:
         pass
     raise HTTPException(422, 'The optional second check was inconclusive. Try a standard PDF without AI.')
 
 
-def evaluate(pages, name, email, consent=False, demo=False):
+def evaluate(pages, name, email, consent=False, demo=False, usage=None):
     evidence, ambiguous, extra = {}, set(), []
     for page in pages:
         identity(page,name,email)
@@ -117,7 +126,9 @@ def evaluate(pages, name, email, consent=False, demo=False):
     if not evidence:
         raise HTTPException(422, NO_ROWS)
     if extra:
-        assisted(extra)
+        stats = assisted(extra)
+        if usage is not None:
+            usage.update(stats)
     return dict(passed=sorted(c for c,v in evidence.items() if v),
                 failed=sorted(c for c,v in evidence.items() if not v),
                 method='assisted' if extra else 'local'),len(ambiguous)

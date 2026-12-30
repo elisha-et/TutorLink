@@ -64,7 +64,8 @@ def test_luna_independent_agreement(monkeypatch):
     assert cc.evaluate([text],name,email,demo=True)[1]==1
     call.assert_not_called()
     for grade in ('A','B-'):
-        call.return_value.json.return_value={'status':'completed','output':[{'type':'message',
+        call.return_value.json.return_value={'status':'completed','model':'gpt-6-luna',
+            'usage':dict(input_tokens=100,output_tokens=25,total_tokens=125),'output':[{'type':'message',
             'content':[{'type':'output_text','text':'{"grades":["'+grade+'"]}'}]}]}
         if grade=='A':
             with pytest.raises(HTTPException):
@@ -104,3 +105,49 @@ def test_api(db,monkeypatch):
     assert client.get(path+'/sample/mixed').status_code==403
     assert client.post(path,content=r.content,headers=headers).status_code==403
     assert client.put(path,json={'revision':2,'courses':['MATH 156']}).status_code==403
+
+
+def test_isolated_luna_diagnostic(monkeypatch):
+    from fastapi import FastAPI
+    import review_luna
+    endpoint=path+'/luna-test'
+    assert client.post(endpoint).status_code==404
+    app=FastAPI()
+    app.state.synthetic_evidence=True
+    actor=dict(sub='t',email='reviewtutor@bison.howard.edu')
+    guard=Mock()
+    review_luna.install(app,lambda:actor,guard,lambda uid,role:True)
+    tester=TestClient(app,headers={'X-Synthetic-Test':'luna-v1'})
+    call=Mock()
+    monkeypatch.setattr(cc.httpx,'post',call)
+    monkeypatch.delenv('OPENAI_API_KEY',raising=False)
+    assert tester.post(endpoint).status_code==503
+    monkeypatch.setenv('OPENAI_API_KEY','fixture')
+    assert TestClient(app).post(endpoint).status_code==400
+    assert tester.post(endpoint,json={'input':'custom'}).status_code==400
+    assert tester.post(endpoint+'?text=test').status_code==400
+    actor['email']='student@bison.howard.edu'
+    assert tester.post(endpoint).status_code==403
+    guard.rpc.assert_not_called()
+    actor['email']='reviewtutor@bison.howard.edu'
+    guard.rpc.return_value.execute.return_value.data=False
+    assert tester.post(endpoint).status_code==429
+    call.assert_not_called()
+    guard.rpc.return_value.execute.return_value.data=True
+    output={'status':'completed','model':'gpt-6-luna','usage':dict(input_tokens=110,output_tokens=32,total_tokens=142),
+            'output':[{'type':'message','content':[{'type':'output_text','text':'{"grades":["B","B-"]}'}]}]}
+    call.return_value.json.return_value=output
+    r=tester.post(endpoint)
+    assert r.json()==dict(validated=True,model='gpt-6-luna',**output['usage'])
+    assert call.call_count==1
+    assert call.call_args.args==('https://api.openai.com/v1/responses',)
+    body=call.call_args.kwargs['json']
+    assert body['input']=='[["MATH 156", "3.00", "B"], ["MATH 157", "3.00", "B-"]]'
+    assert body['model']=='gpt-6-luna' and not body['store'] and body['text']['format']['strict']
+    assert body['max_output_tokens']==640
+    output['model']='other'
+    assert tester.post(endpoint).status_code==422
+    output['model']='gpt-6-luna'
+    output['output'][0]['content'][0]['text']='{"grades":["B","B"]}'
+    assert tester.post(endpoint).status_code==422
+    assert all(args.args[0]=='review_luna_reserve' for args in guard.rpc.call_args_list)

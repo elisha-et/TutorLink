@@ -5,9 +5,10 @@ from fastapi.responses import JSONResponse
 from supabase import create_client
 
 import main
+import review_luna
 
 if (os.environ.get("REVIEW_MODE") != "true" or main.SUPABASE_SERVICE_KEY
-        or os.getenv("OPENAI_API_KEY") or os.getenv("ENABLE_LUNA_CHECK")=="true" or not main.SUPABASE_URL
+        or os.getenv("ENABLE_LUNA_CHECK")=="true" or not main.SUPABASE_URL
         or main.SUPABASE_URL != f"https://{os.environ['REVIEW_PROJECT']}.supabase.co"):
     raise RuntimeError("Review environment is not isolated")
 
@@ -21,6 +22,7 @@ if not session.user or session.user.role != "review_server":
 main.supabase = client
 app = main.app
 app.state.synthetic_evidence = True
+review_luna.install(app, main.get_current_user, client, main.user_has_role)
 
 
 @app.middleware("http")

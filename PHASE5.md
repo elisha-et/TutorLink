@@ -4,12 +4,16 @@ A badge means TutorLink matched a self-uploaded record to a specific offered How
 
 ## Review on staging
 
-Use a demo account in tutor mode. Open Profile, then Course verification. Download one of the fictional samples and choose that same file. Confirm processing and select Check transcript. Staging accepts only the matching generated files and cannot call OpenAI.
+Use a demo account in tutor mode. Open Profile, then Course verification. Download one of the fictional samples and choose that same file. Confirm processing and select Check transcript. Staging accepts only the matching generated files. Document uploads always run locally on staging.
 
 - Mixed grades includes MATH 156 at B, PHYS 013 at A and CHEM 003 at B+. MATH 157 and CHEM 004 at B− do not qualify.
 - Save badge choices for an offered course. Inspect the public listing in a signed-out window and try the search filter. Clear the selection to hide a badge.
 - Different owner, Unreadable and Unmatched courses should explain why no update was made.
 - Updated grades makes MATH 157 and CHEM 004 eligible and removes MATH 156. PHYS 013 is omitted and keeps its prior decision. Rerun Mixed grades to change back. New eligibility is private until selected.
+
+## Optional review-only Luna diagnostic
+
+Only the isolated review service registers this route. Add a dedicated restricted staging OPENAI_API_KEY with permission to create Responses and access gpt-6-luna. Keep ENABLE_LUNA_CHECK off. Wait for the review deployment to finish. Sign in as the original Avery tutor demo and open My profile, Course verification, GPT-6 Luna test. Explicitly send the fictional rows. No PDF is needed. The test rejects custom input and uses the normal structured call and B threshold. Success returns the model and token counts only. It cannot publish a badge. Three attempts total across the preview, one per minute, enforced by a staging-only database reservation. No automatic retries. Removing the key disables calls. Never copy the diagnostic grant or test key into production.
 
 ## Boundaries
 
