@@ -1,0 +1,27 @@
+# Course evidence pilot
+
+A badge means TutorLink matched a self-uploaded record to a specific offered Howard course with a final B or higher. No official university validation, identity guarantee or transcript authentication. Public badges imply the minimum grade. Courses without badges can still be offered. No blanket, historical, transfer or equivalency inference.
+
+## Review on staging
+
+Use a demo account in tutor mode. Open Profile, then Course verification. Download one of the fictional samples and choose that same file. Confirm processing and select Check transcript. Staging accepts only the matching generated files and cannot call OpenAI.
+
+- Mixed grades includes MATH 156 at B, PHYS 013 at A and CHEM 003 at B+. MATH 157 and CHEM 004 at B− do not qualify.
+- Save badge choices for an offered course. Inspect the public listing in a signed-out window and try the search filter. Clear the selection to hide a badge.
+- Different owner, Unreadable and Unmatched courses should explain why no update was made.
+- Updated grades makes MATH 157 and CHEM 004 eligible and removes MATH 156. PHYS 013 is omitted and keeps its prior decision. Rerun Mixed grades to change back. New eligibility is private until selected.
+
+## Boundaries
+
+Only text PDFs up to 3 MiB and 12 pages. Strict supported layout requires a Howard University line, transcript heading, a labelled full name and the confirmed account email on every page. The current parser requires full catalog titles and one unambiguous final letter grade per course. Some genuine exports will be rejected, including image logos, scans and mixed transfer sections. Duplicate or unclear rows leave prior decisions unchanged. A matching name and mailbox cannot detect fabricated or edited records. Before any real rollout, validate against consented, redacted format examples and decide whether stronger proof is needed.
+
+No storage upload, OCR, legacy file access or raw grade persistence. Restricted evidence holds identity binding, eligibility per code, method, policy, date, publication, revision and rate-window bookkeeping. The API accepts raw bytes without multipart spooling. A bounded, short-lived PDF reader runs with a cleared environment, time and memory limits. This is not OS sandboxing. Review PDF dependency licensing, isolation and host request logging before rollout. No document contents or decisions in application logs. Old file endpoints are retired. No historical storage or decision records are deleted.
+
+Standard grade-first rows run locally. Optional credit-first rows require explicit consent, an enabled provider and exact agreement with deterministic extraction. Only bounded catalog codes, credits and grade tokens go to gpt-6-luna on the Responses API with store false. One request per check, at most 16 rows, 640 output tokens, no retries or alternative models. No automatic fallback to a more expensive model. OpenAI may retain abuse monitoring logs for up to 30 days or longer in exceptional legal or safety circumstances. See https://developers.openai.com/api/docs/guides/your-data. No live model credentials are needed for this pilot. Keep provider calls disabled until separately tested, budgeted and approved.
+
+## Release only after separate approval
+
+1. Rehearse tests/db.cjs with PGlite and the pytest suite against synthetic inputs. Test both roles on the preview. Verify existing review, photo, calendar, notification and catalog migrations.
+2. Apply only 20270101000000_course_evidence.sql once. It adds the restricted table and API function and changes the catalog projection. Confirm RLS, no browser access and service-role RPC only. Never copy staging grants, accounts, review entrypoint or variables.
+3. Deploy main API then frontend with ENABLE_COURSE_EVIDENCE and ENABLE_LUNA_CHECK absent. Transcript checks are disabled by default. Confirm signed-out denial and catalog health. Any real enablement requires the above privacy and format checks, explicit approval, and a separate provider review for AI.
+4. Roll back by disabling checks, retaining the restricted schema and fixing forward. The earlier API can still read the catalog view. Keep all legacy processing switches off. If badge integrity is in doubt, suppress verified_codes in the projection until resolved. Never restore broad access or replay historical records.

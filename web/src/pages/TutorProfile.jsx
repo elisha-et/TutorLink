@@ -1,3 +1,4 @@
+import CourseEvidence from "../components/CourseEvidence";
 import {useNavigate} from "react-router-dom";
 import Photo from "../components/Photo";
 import { useState, useEffect } from "react";
@@ -20,6 +21,7 @@ export default function TutorProfile() {
   const [legacy, setLegacy] = useState([]);
   const [draft, setDraft] = useState("");
   const [schedulingLink, setSchedulingLink] = useState("");
+  const [saved,resetEvidence] = useState(0);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
@@ -120,6 +122,7 @@ export default function TutorProfile() {
 
       if (tutorError) throw tutorError;
 
+      resetEvidence(n=>n+1);
       setMsg("Profile saved successfully!");
       await refreshProfile();
     } catch (e) {
@@ -283,7 +286,7 @@ export default function TutorProfile() {
         </form>
       </div>
 
-      <p role="note">Transcript uploads and analysis are paused. Verification applies to individual courses only.</p>
+      <CourseEvidence key={user.id+":"+saved} courses={courses}/>
 
       {/* Role Management Section */}
       {!hasStudentRole && (

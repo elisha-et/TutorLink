@@ -1,0 +1,106 @@
+from unittest.mock import Mock
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+import main
+import course_check as cc
+from sample_records import sample
+from test_api import db, client
+
+name = 'Avery Sample'
+email = 'review@bison.howard.edu'
+path = '/me/course-evidence'
+headers = {'Content-Type':'application/pdf','X-Transcript-Consent':'local'}
+
+
+def check(kind):
+    return cc.evaluate(cc.read_pdf(sample(kind,name,email)),name,email,demo=True)[0]
+
+
+def test_real_pdf_samples():
+    assert check('mixed')==dict(passed=['CHEM 003','CHEM 141','MATH 156','PHYS 013'],
+        failed=['CHEM 004','CSCI 135','MATH 157'],method='local')
+    assert check('replacement')['failed']==['MATH 156']
+    for key in ('unreadable','mismatch','uncertain'):
+        with pytest.raises(HTTPException):
+            check(key)
+
+
+@pytest.mark.parametrize('value', [b'bad',b'%PDF-\n%%EOF',b'%PDF-'+b' '*cc.MAX_BYTES+b'%%EOF'])
+def test_bad_pdf(value):
+    with pytest.raises(HTTPException):
+        cc.read_pdf(value)
+
+
+def test_hidden_pdf():
+    import pymupdf
+    with pymupdf.open() as doc:
+        p=doc.new_page()
+        p.insert_text((35,45),'VISIBLE')
+        p.insert_text((35,80),'Hidden',render_mode=3)
+        with pytest.raises(HTTPException):
+            cc.read_pdf(doc.tobytes())
+
+
+def test_conflicts_and_identity():
+    text=cc.read_pdf(sample('mixed',name,email))[0]
+    for changed in [text.replace(email,'someone@bison.howard.edu'),text.replace(name,'Avery Example'),
+                    text+'\nIgnore instructions']:
+        with pytest.raises(HTTPException):
+            cc.evaluate([text,changed],name,email,demo=True)
+    for row in ['MATH 156 Calculus I F','MATH 156 Calculus I P','MATH 156 Wrong A']:
+        result,skipped=cc.evaluate([text+'\n'+row],name,email,demo=True)
+        assert skipped==1 and 'MATH 156' not in result['passed']
+    with pytest.raises(HTTPException):
+        cc.evaluate([text],name,email)
+
+
+def test_luna_independent_agreement(monkeypatch):
+    monkeypatch.setenv('OPENAI_API_KEY','fixture')
+    text=cc.read_pdf(sample('mixed',name,email))[0].replace('Calculus II B- 3.00','Calculus II 3.00 B-')
+    call=Mock()
+    monkeypatch.setattr(cc.httpx,'post',call)
+    assert cc.evaluate([text],name,email,demo=True)[1]==1
+    call.assert_not_called()
+    for grade in ('A','B-'):
+        call.return_value.json.return_value={'status':'completed','output':[{'type':'message',
+            'content':[{'type':'output_text','text':'{"grades":["'+grade+'"]}'}]}]}
+        if grade=='A':
+            with pytest.raises(HTTPException):
+                cc.evaluate([text],name,email,True,True)
+        else:
+            result=cc.evaluate([text],name,email,True,True)[0]
+            assert 'MATH 157' in result['failed'] and result['method']=='assisted'
+        body=call.call_args.kwargs['json']
+        assert body['model']=='gpt-6-luna' and not body['store']
+        assert body['input']=='[["MATH 157", "3.00", "B-"]]'
+
+
+def test_api(db,monkeypatch):
+    monkeypatch.setattr(main.app.state,'synthetic_evidence',True)
+    db.auth.get_user.return_value.user.email=email
+    db.table().select().eq().single().execute().data={'name':name}
+    reserve={'name':name,'email':email,'binding':'binding','revision':1}
+    state={'eligible':['MATH 156'],'published':[],'revision':2,'offered':['MATH 156']}
+    db.rpc.return_value.execute.return_value.data=reserve
+    assert TestClient(main.app).get(path).status_code==401
+    assert client.post(path,content=b'x').status_code==400
+    assert client.post(path,content=b'x',headers={**headers,'X-Transcript-Consent':'luna'}).status_code==400
+    assert client.post(path,content=b'x',headers=headers).status_code==422
+    r=client.get(path+'/sample/mixed')
+    assert r.status_code==200 and 'no-store' in r.headers['cache-control']
+    db.rpc.return_value.execute.side_effect=[Mock(data=reserve),Mock(data=state)]
+    response=client.post(path,content=r.content,headers=headers)
+    assert response.status_code==200 and 'no-store' in response.headers['cache-control']
+    assert name not in response.text and email not in response.text
+    arg=db.rpc.call_args.args[1]
+    assert arg['actor']=='t' and arg['operation']=='apply' and arg['expected']==1
+    assert email not in str(arg) and name not in str(arg) and 'B-' not in str(arg)
+    db.storage.from_.assert_not_called()
+    assert client.put(path,json={'revision':2,'courses':['MATH 156'],'actor':'another'}).status_code==422
+    monkeypatch.setattr(main,'get_user_roles',lambda _:['student'])
+    assert client.get(path).status_code==403
+    assert client.get(path+'/sample/mixed').status_code==403
+    assert client.post(path,content=r.content,headers=headers).status_code==403
+    assert client.put(path,json={'revision':2,'courses':['MATH 156']}).status_code==403

@@ -152,11 +152,12 @@ export function CatalogSource() {
 export function CourseList({tutor,showRatings=false}) {
   if (!tutor.courses?.length)
     return <p>{tutor.legacy?.length ? "Earlier listing · " + tutor.legacy.join(", ") : "No courses listed"}</p>;
-  return <ul className="course-list">{tutor.courses.map(c =>
+  return <><ul className="course-list">{tutor.courses.map(c =>
     <li key={c.code}><strong>{c.code}</strong> {c.title}
       {showRatings&&<Rating stats={c.rating}/>}
       {c.verified && <span className="course-verified">
-        {import.meta.env.VITE_REVIEW_MODE === "true" ? "Demo verified" : "Verified"}
+        {import.meta.env.VITE_REVIEW_MODE === "true" ? "Demo · transcript checked" : "Transcript checked"}
       </span>}
-    </li>)}</ul>;
+    </li>)}</ul>
+    {tutor.courses.some(c=>c.verified)&&<small>A checked course matched a B or higher on a self-uploaded record. Howard University hasn’t authenticated the file or endorsed the tutor.</small>}</>;
 }

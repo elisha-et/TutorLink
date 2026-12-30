@@ -55,7 +55,7 @@ async function test() {
     await db.exec(read('supabase/migrations/'+name))
     assert.deepEqual(await snapshot(), before, 'existing records changed during '+name)
   }
-  await db.exec(read('supabase/migrations/20261227190000_course_matches.sql'))
+
   await db.exec('set role anon')
   await deny('select * from course_reviews')
   await deny('select * from course_tutors')
@@ -108,9 +108,35 @@ async function test() {
   await db.exec(`insert into course_reviews values
     ('${owner}','MATH 156','verified',now()), ('${owner}','MATH 157','pending',null),
     ('${owner}','CHEM 003','verified',now())`)
-  assert.deepEqual(await badges(),[{verified_codes:['MATH 156']}])
-  await db.exec("update course_reviews set status='revoked' where course_code='MATH 156'")
+  // Legacy badges cannot grant new evidence.
   assert.deepEqual(await badges(),[{verified_codes:[]}])
+  const decision = async args => (await rows(`select evidence_action('${owner}',${args}) result`))[0].result
+  const reserve = await decision("'reserve'")
+  assert.equal(reserve.revision,0)
+  assert.equal(await decision("'apply',0,'wrong','{MATH 156}'"),"invalid")
+  const checked = await decision(`'apply',0,'${reserve.binding}','{MATH 156,CHEM 003}'`)
+  assert.deepEqual(checked.eligible,['CHEM 003','MATH 156'])
+  assert.deepEqual(await badges(),[{verified_codes:[]}])
+  assert.equal(await decision("'publish',1,null,'{MATH 157}'"),"invalid")
+  assert.equal(await decision("'publish',1,null,'{CHEM 003}'"),"invalid")
+  assert.equal((await decision("'publish',1,null,'{MATH 156}'")).revision,2)
+  assert.equal(await decision("'publish',1,null,'{}'"),"stale")
+  assert.deepEqual(await badges(),[{verified_codes:['MATH 156']}])
+  await db.exec(`reset role; update profiles set name='Else' where id='${owner}'; set role service_role`)
+  assert.deepEqual(await badges(),[{verified_codes:[]}])
+  assert.deepEqual((await decision("'read'")).eligible,[])
+  await db.exec(`reset role; update profiles set name='${reserve.name}' where id='${owner}'; set role service_role`)
+  assert.deepEqual((await decision(`'apply',2,'${reserve.binding}','{}','{MATH 156}'`)).eligible,['CHEM 003'])
+  assert.deepEqual(await badges(),[{verified_codes:[]}])
+  for (let i=0;i<9;i++) await decision("'reserve'")
+  assert.equal(await decision("'reserve'"),"limit")
+  for(const role of ['anon','authenticated']){
+    await db.exec('set role '+role)
+    await deny('select * from course_evidence')
+    await deny('insert into course_evidence default values')
+    await deny(`select evidence_action('${owner}','read')`)
+  }
+  console.log("Course evidence isolation, identity, revocation, stale decisions and publication passed")
   await db.exec('reset role')
   await db.exec(read('supabase/migrations/20261227200000_profile_photos.sql'))
   for (const role of ['anon','authenticated']) {

@@ -72,7 +72,7 @@ function Discovery() {
       <form className="filters calendar-search" onSubmit={e=>{e.preventDefault();submit(course);}}>
         <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={code=>submit(code)}/>
           {course&&<button type="button" aria-label="Clear course" onClick={()=>submit("")}><X/></button>}</div>
-        <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Verified only</label>
+        <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Transcript checked only</label>
         <button className="btn btn-primary">Find tutors</button>
         <details className="availability-filter" open={!!when}>
           <summary>Filter by availability <span>{when?dayName(when,{month:"short",day:"numeric"})+(at!==""?" · "+clock(+at)+" ET":"")+" · "+minutes+" min":"Optional"}</span></summary>

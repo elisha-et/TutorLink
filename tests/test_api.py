@@ -59,10 +59,9 @@ def test_badge():
 
 
 def test_foreign_path_never_downloaded(db, monkeypatch):
-    monkeypatch.setattr(main, "openai_client", MagicMock())
     db.table().select().eq().single().execute().data = {
         "transcript_file_url": "other/00000000-0000-4000-8000-000000000001.pdf"}
-    assert client.post("/tutors/transcript/verify").status_code == 403
+    assert client.post("/tutors/transcript/verify").status_code == 410
     db.storage.from_.assert_not_called()
 
 
@@ -85,17 +84,19 @@ def test_unconfirmed_and_confusing_domains(db):
 
 
 def test_paused_upload_and_legacy_status(db, monkeypatch):
-    monkeypatch.setattr(main, 'openai_client', None)
+    monkeypatch.delenv('ENABLE_COURSE_EVIDENCE',raising=False)
     response = client.post('/tutors/transcript/upload', files={'file': ('synthetic.pdf', b'%PDF-', 'application/pdf')})
-    assert response.status_code == 503
+    assert response.status_code == 410
     db.storage.from_.assert_not_called()
     db.table().select().eq().single().execute().data = {
         'transcript_file_url':'synthetic', 'transcript_verification_status':'verified',
         'transcript_verification_data':{'fixture': True},
     }
-    data = client.get('/tutors/transcript/status').json()
-    assert not data['uploads_enabled'] and data['status'] == 'pending'
-    assert data['verification_data'] is None
+    db.reset_mock()
+    assert client.get('/tutors/transcript/status').status_code == 410
+    assert not client.get('/me/course-evidence').json()['enabled']
+    assert client.post('/me/course-evidence').status_code==503
+    db.table().select().eq().single().execute.assert_not_called()
 
 
 def test_concurrent_resolution(db):
