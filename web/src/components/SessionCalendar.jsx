@@ -1,3 +1,4 @@
+import {outcomeLabel,reviewState} from "../sessionStatus";
 import {useRef,useState} from "react";
 import {CalendarDays,ChevronLeft,ChevronRight} from "lucide-react";
 import {Link} from "react-router-dom";
@@ -39,7 +40,7 @@ export default function SessionCalendar({items,role,now,renderCard}){
     return row.status==="pending"&&role==="tutor";
   });
   const after=sessions.filter(({outcome:o})=>o&&(
-    (["disputed","awaiting"].includes(o.status)&&o.answer===null)||o.can_rate
+    (["disputed","awaiting"].includes(o.status)&&o.answer===null)||reviewState(o,role)==="Review ready"
   )).reverse();
   function keyboard(e){
     const delta={ArrowRight:1,ArrowLeft:-1,ArrowDown:7,ArrowUp:-7}[e.key];
@@ -84,7 +85,7 @@ export default function SessionCalendar({items,role,now,renderCard}){
           <summary><time dateTime={row.booking.start}>{timeName(row.booking.start)} · {row.booking.minutes} min</time>
             <strong>{row.course_code||row.subject}</strong>
             <span>{role==="student"?"Tutor":"Student"} · {row[peer]}</span>
-            {row.outcome&&<small>{{completed:"Completed",missed:"Missed",awaiting:"Awaiting confirmation",disputed:"Needs resolution"}[row.outcome.status]}</small>}
+            {row.outcome&&<small>{outcomeLabel(row.outcome,role)}</small>}
             {row.booking.proposal&&stamp(row)>now&&<small>New time proposed · Original time confirmed</small>}
           </summary>
           {renderCard(row)}

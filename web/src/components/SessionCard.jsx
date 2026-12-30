@@ -1,3 +1,4 @@
+import {outcomeLabel} from "../sessionStatus";
 import SessionOutcome from "./SessionOutcome";
 import {useAuth} from "../auth";
 import {useState} from "react";
@@ -26,8 +27,10 @@ export default function SessionCard({row,role,changed,reload}){
   const proposal=b.proposal;
   const mine=proposal?.by===role;
   const expired=proposal&&Date.parse(proposal.start)<=Date.now();
-  const outcomeLabel={completed:"Completed",missed:"Missed",disputed:"Needs resolution",awaiting:"Awaiting confirmation"}[row.outcome?.status];
-  const label=booked?(ended?(outcomeLabel||"Ended"):started?"In session":"Confirmed"):
+  // Demo descriptions carry a setup label which becomes stale after a tester acts.
+  const description=import.meta.env.VITE_REVIEW_MODE==="true"
+    ?row.description?.replace(/^P4 · [^·]+ · /,""):row.description;
+  const label=booked?(ended?(outcomeLabel(row.outcome,role)||"Ended"):started?"In session":"Confirmed"):
     pending?(started?"Expired":"Pending"):row.status==="closed"?"Cancelled":"Declined";
   const url="/sessions/"+row.id;
   async function act(op){
@@ -60,7 +63,7 @@ export default function SessionCard({row,role,changed,reload}){
       <span className={"status "+(row.outcome?.status||row.status)}>{label}</span>
     </div>
     <strong className="session-date">{sessionTime(b)}</strong>
-    {row.description&&<p>{row.description}</p>}
+    {description&&<p>{description}</p>}
     {booked&&ended?<SessionOutcome row={row} role={role} changed={changed} reload={reload}/>:!active&&<p>{label==="Expired"?"The requested time passed without confirmation.":b.cancelled_by?"Cancelled by the "+b.cancelled_by+".":label+"."}</p>}
     {active&&!started&&<>
       {proposal?<div className="proposal">

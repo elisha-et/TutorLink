@@ -1,3 +1,4 @@
+import {reviewState} from "../sessionStatus";
 import SessionCalendar from "../components/SessionCalendar";
 import SessionCard from "../components/SessionCard";
 import {useState,useEffect,useRef} from "react";
@@ -64,6 +65,7 @@ export default function Requests({role="student",compact=false}){
 
 function RequestList({role,compact,selected}){
   const target=useRef(null);
+  const [rated,setRated]=useState(null);
   const valid=selected&&/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(selected);
   const [items,setItems]=useState([]);
   const [status,setStatus]=useState("loading");
@@ -84,7 +86,7 @@ function RequestList({role,compact,selected}){
       target.current.focus({preventScroll:true});
       target.current.scrollIntoView({block:"center"});
     }
-  },[status]);
+  },[status,rated]);
   function update(id,status){
     setItems(rows=>rows.map(r=>r.id===id?{...r,status}:r));
     setNotice("Request "+status+" successfully!");
@@ -95,21 +97,26 @@ function RequestList({role,compact,selected}){
     return ()=>clearInterval(timer);
   },[]);
   function changed(data,op){
+    if(op==="rate"){
+      setRated(data.id);
+      if(filter==="Review ready")setFilter("Reviewed");
+    }
     setItems(list=>list.map(r=>r.id===data.id?{...r,...data}:r));
     tick(Date.now());
     setNotice(({report:"Attendance saved.",rate:"Rating saved.",propose:"New time proposed.",reject:"New time declined.",withdraw:"Proposal withdrawn.",
       approve:"New time confirmed.",accept:"Session confirmed.",cancel:"Cancelled.",decline:"Request declined."})[op]);
   }
-  const rows=items.filter(r=>filter==="All"||r.status===filter.toLowerCase());
+  const rows=items.filter(r=>filter==="All"||r.status===filter.toLowerCase()||reviewState(r.outcome,role)===filter);
   const tutor=role==="tutor";
-  const groups=[["disputed","Needs resolution"],["confirm","Confirm attendance"],["waiting","Awaiting confirmation"],["review","Optional reviews"],["reply","New time to review"],["upcoming","Upcoming sessions"],["awaiting","Requests awaiting approval"],...(tutor?
+  const groups=[["disputed","Needs resolution"],["confirm","Confirm attendance"],["waiting","Awaiting confirmation"],["review","Review ready"],["reviewed","Reviewed"],["reply","New time to review"],["upcoming","Upcoming sessions"],["awaiting","Requests awaiting approval"],...(tutor?
     [["pending","Needs a response"],["accepted","Accepted"],["declined","Declined"],["closed","Closed"]]:
     [["accepted","Ready to connect"],["pending","Pending"],["declined","Declined"],["closed","Closed"]]),["completed","Completed"],["missed","Missed"],["history","Past sessions and expired requests"]];
   function category(row){
     if(row.outcome){
       const o=row.outcome;
       if(o.status==="awaiting")return o.answer===null?"confirm":"waiting";
-      return o.can_rate?"review":o.status;
+      const progress=reviewState(o,role);
+      return progress==="Reviewed"?"reviewed":progress==="Review ready"?"review":o.status;
     }
     if(!row.booking||!["accepted","pending"].includes(row.status))return row.status;
     const b=row.booking;
@@ -119,7 +126,7 @@ function RequestList({role,compact,selected}){
   }
   function renderCard(row){
     const card=row.booking?<SessionCard key={row.id+":"+row.booking.revision} row={row} role={role} changed={changed} reload={()=>reload(n=>n+1)}/>:<RequestCard key={row.id} row={row} role={role} update={update}/>;
-    return selected===row.id?<div key={row.id} ref={target} className="request-target" tabIndex={-1} role="group" aria-label="Selected request">{card}</div>:card;
+    return (rated??selected)===row.id?<div key={row.id} ref={target} className="request-target" tabIndex={-1} role="group" aria-label="Selected request">{card}</div>:card;
   }
   return <section className={compact?"recent":"page-shell"}>
     {compact?<div className="row-title"><h2>My sessions</h2>
@@ -127,7 +134,7 @@ function RequestList({role,compact,selected}){
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button></div>:<><h1>My <em>requests.</em></h1>
       <p>{role==="student"?"Track your requests and see contact details after acceptance.":"Respond to students and connect after acceptance."}</p></>}
     {!compact&&<div className="tabs">
-      {!compact&&["All","Pending","Accepted","Declined","Closed"].map(f=>
+      {!compact&&["All","Pending","Accepted","Declined","Closed",...(tutor?[]:["Review ready","Reviewed"])].map(f=>
         <button key={f} aria-pressed={f===filter} onClick={()=>setFilter(f)}>{f}</button>)}
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button>
     </div>}
@@ -137,7 +144,8 @@ function RequestList({role,compact,selected}){
       <p role="status">That request is no longer available. Your other requests are shown below.</p>}
     {status==="ready"&&compact&&<SessionCalendar items={items} role={role} now={now} renderCard={renderCard}/>}
     {status==="ready"&&!compact&&!rows.length&&<div className="empty panel">
-      <h3>{filter==="All"?"No requests yet":"No "+filter.toLowerCase()+" requests"}</h3>
+      <h3>{filter==="All"?"No requests yet":filter==="Review ready"?"No sessions ready to review":
+        filter==="Reviewed"?"No reviews yet":"No "+filter.toLowerCase()+" requests"}</h3>
       {filter==="All"&&(tutor?<p>When students request your help, you can respond here.</p>:
         <><p>Choose your course and send a tutor your first request.</p>
           <Link className="link" to="/browse">Find a Tutor</Link></>)}

@@ -56,7 +56,11 @@ export default function Notifications({closeMenu}){
   useEffect(()=>{
     const resume=()=>refresh();
     resume();
-    const sync=()=>refresh(true);
+    const sync=()=>{
+      // An earlier poll may still include a prompt just resolved by the user.
+      pending.current?.abort();pending.current=null;
+      refresh(true);
+    };
     window.addEventListener("inbox-refresh",sync);
     const timer=setInterval(resume,60000);
     document.addEventListener("visibilitychange",resume);
