@@ -5,6 +5,7 @@ import {api} from "../api";
 export default function SessionOutcome({row,role,changed,reload}){
   const group=useId();
   const [answer,setAnswer]=useState(null);
+  const [pendingFlag,setFlag]=useState(null);
   const [score,setScore]=useState(0);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -17,6 +18,7 @@ export default function SessionOutcome({row,role,changed,reload}){
   const pending=status==="awaiting"||conflict;
   async function save(op,choice){
     setBusy(true);setError("");
+    if(op==="follow_up")setFlag(Boolean(choice));
     try{
       const {data}=await api.post("/sessions/"+row.id+"/outcome",{op,round:result.round,choice});
       setAnswer(null);setScore(0);
@@ -25,7 +27,7 @@ export default function SessionOutcome({row,role,changed,reload}){
     }catch(e){
       setError(e.response?.status===409?"This session changed. Refresh before responding.":
         "Couldn’t confirm your update. Refresh to check before trying again.");
-    }finally{setBusy(false);}
+    }finally{setBusy(false);setFlag(null);}
   }
   return <div className="outcome">
     <div role="status">
@@ -61,7 +63,7 @@ export default function SessionOutcome({row,role,changed,reload}){
       <button className="btn btn-primary" disabled={!score} onClick={()=>save("rate",score)}>Submit rating{score?" · "+score+"/5":""}</button>
     </fieldset>}
     {error&&<p role="alert">{error} <button className="link" onClick={reload}>Refresh session</button></p>}
-    <label className="follow-up"><input type="checkbox" checked={follow_up} disabled={busy}
+    <label className="follow-up"><input type="checkbox" checked={pendingFlag??follow_up} disabled={busy}
       onChange={e=>save("follow_up",Number(e.target.checked))}/>I need a follow-up</label>
     <small>Private reminder for you. This doesn’t book another session.</small>
     {busy&&<p role="status">Saving…</p>}

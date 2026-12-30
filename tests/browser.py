@@ -461,6 +461,64 @@ def check_inbox(browser, width):
     print("Dual-role inbox, exact navigation, dismiss, clear, recovery, stale target passed",width)
 
 
+def check_outcome(browser,width):
+    from uuid import uuid4
+    p=browser.new_page(viewport={"width":width,"height":830})
+    p.set_default_timeout(6000)
+    key=str(uuid4())
+    outcome=dict(status="awaiting",round=1,answer=None,previous=None,stars=None,can_rate=False,follow_up=False)
+    row=dict(id=key,status="accepted",course_code="MATH 156",subject="MATH 156 · Calculus I",
+             tutor_id="t",tutor_name="Test Tutor",booking=dict(start="2020-04-15T14:00:00Z",minutes=30,revision=2),outcome=outcome)
+    def handler(route):
+        req=route.request
+        path=urlparse(req.url).path
+        headers={"Access-Control-Allow-Origin":"*"}
+        if req.method=="OPTIONS":return serve(route)
+        if path=="/help-requests":return route.fulfill(json=[row],headers=headers)
+        if path=="/sessions/"+key+"/outcome":
+            body=req.post_data_json
+            assert body["round"]==outcome["round"] and set(body)=={"round","op","choice"}
+            if body["op"]=="follow_up":outcome.update(follow_up=bool(body["choice"]))
+            elif body["op"]=="report":
+                if outcome["round"]==1:
+                    assert body["choice"]==0
+                    outcome.update(status="disputed",previous=False,round=2)
+                else:
+                    assert body["choice"]==1
+                    outcome.update(status="completed",answer=True,can_rate=True)
+            else:
+                assert body["op"]=="rate" and body["choice"]==4
+                outcome.update(stars=4,can_rate=False)
+            return route.fulfill(json=outcome,headers=headers)
+        return serve(route)
+    p.route("**/*",handler)
+    p.goto(origin+"/login")
+    p.locator("input[type=email]").fill(account["email"])
+    p.locator("input[type=password]").fill("synthetic-test")
+    p.locator("input[type=password]").press("Enter")
+    p.locator(".after-session").click()
+    target=p.locator(".request-target")
+    expect(target).to_be_focused()
+    expect(target.locator(".star-picker")).to_have_count(0)
+    target.get_by_label("I need a follow-up").check()
+    expect(target.get_by_text("Submit attendance")).to_be_disabled()
+    target.get_by_label("It was missed").check()
+    target.get_by_text("Submit attendance").click()
+    expect(target).to_contain_text("Needs resolution")
+    expect(target.get_by_text("Reconfirm attendance")).to_be_disabled()
+    target.get_by_label("It happened").check()
+    target.get_by_text("Reconfirm attendance").click()
+    target.get_by_label("4 stars").press("Space")
+    target.get_by_text("Submit rating · 4/5").click()
+    expect(target).to_contain_text("You gave 4 out of 5 stars")
+    p.reload()
+    expect(target.get_by_label("I need a follow-up")).to_be_checked()
+    expect(target.locator(".star-picker")).to_have_count(0)
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    p.close()
+    print("Attendance, correction, private follow-up and keyboard rating passed",width)
+
+
 def check_ratings(browser,width):
     p=browser.new_page(viewport={"width":width,"height":815})
     p.set_default_timeout(6000)
@@ -495,6 +553,7 @@ def check_ratings(browser,width):
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     for w in (375,1360):
+        check_outcome(browser,w)
         check_ratings(browser,w)
         check_inbox(browser,w)
     for role in ("student","tutor"):
