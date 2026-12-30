@@ -10,8 +10,6 @@ create table public.session_outcomes (
   tutor_answer boolean,
   previous_student boolean,
   previous_tutor boolean,
-  student_follow_up boolean not null default false,
-  tutor_follow_up boolean not null default false,
   stars smallint check (stars between 1 and 5),
   check (stars is null or (student_answer is true and tutor_answer is true)),
   check (student_answer is null or tutor_answer is null or student_answer=tutor_answer)
@@ -57,7 +55,7 @@ cross join lateral (select slot+(h.booking->>'minutes')::int*interval '1 minute'
 where h.status='accepted' and h.student_id<>h.tutor_id and finish>now()
 on conflict do nothing;
 
--- Bulk read. Only the caller's own answers, follow-up flag and student rating
+-- Bulk read. Only the caller's own answers and student rating
 -- leave the database. Return no outcome until the authoritative end time.
 create function public.outcome_state(actor uuid, ids uuid[])
 returns jsonb language sql stable security definer set search_path='' as $$
@@ -68,7 +66,6 @@ returns jsonb language sql stable security definer set search_path='' as $$
     'round',coalesce(o.round_no,1),
     'answer',case when actor=h.student_id then o.student_answer else o.tutor_answer end,
     'previous',case when actor=h.student_id then o.previous_student else o.previous_tutor end,
-    'follow_up',coalesce(case when actor=h.student_id then o.student_follow_up else o.tutor_follow_up end,false),
     'stars',case when actor=h.student_id then o.stars end,
     'can_rate',actor=h.student_id and h.course_code is not null and
        o.student_answer is true and o.tutor_answer is true and o.stars is null
@@ -105,7 +102,7 @@ begin
     then return '"ineligible"'; end if;
   select * into o from public.session_outcomes where request_id=target;
   if not found then
-    o.request_id:=target; o.round_no:=1; o.student_follow_up:=false; o.tutor_follow_up:=false;
+    o.request_id:=target; o.round_no:=1;
   end if;
   if expected is distinct from o.round_no then return '"stale"'; end if;
   if choice is null then return '"invalid"'; end if;
@@ -115,8 +112,6 @@ begin
       or o.stars is not null then return '"ineligible"'; end if;
     o.stars:=choice;
     delete from public.request_notifications where request_id=target and kind='review';
-  elsif op='follow_up' and choice in (0,1) then
-    if side='student' then o.student_follow_up:=choice=1; else o.tutor_follow_up:=choice=1; end if;
   elsif op='report' and choice in (0,1) then
     answer:=choice=1;
     if side='student' then
@@ -149,7 +144,7 @@ begin
   insert into public.session_outcomes select o.*
   on conflict(request_id) do update set round_no=o.round_no,student_answer=o.student_answer,
     tutor_answer=o.tutor_answer,previous_student=o.previous_student,previous_tutor=o.previous_tutor,
-    student_follow_up=o.student_follow_up,tutor_follow_up=o.tutor_follow_up,stars=o.stars;
+    stars=o.stars;
   return public.outcome_state(actor,array[target])->(target::text);
 end $$;
 

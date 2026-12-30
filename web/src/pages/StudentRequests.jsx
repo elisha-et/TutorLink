@@ -97,10 +97,10 @@ function RequestList({role,compact,selected}){
   function changed(data,op){
     setItems(list=>list.map(r=>r.id===data.id?{...r,...data}:r));
     tick(Date.now());
-    setNotice(({report:"Attendance saved.",rate:"Rating saved.",follow_up:"Reminder updated.",propose:"New time proposed.",reject:"New time declined.",withdraw:"Proposal withdrawn.",
+    setNotice(({report:"Attendance saved.",rate:"Rating saved.",propose:"New time proposed.",reject:"New time declined.",withdraw:"Proposal withdrawn.",
       approve:"New time confirmed.",accept:"Session confirmed.",cancel:"Cancelled.",decline:"Request declined."})[op]);
   }
-  const rows=items.filter(r=>filter==="All"||(filter==="Follow-up"?r.outcome?.follow_up:r.status===filter.toLowerCase()));
+  const rows=items.filter(r=>filter==="All"||r.status===filter.toLowerCase());
   const tutor=role==="tutor";
   const groups=[["disputed","Needs resolution"],["confirm","Confirm attendance"],["waiting","Awaiting confirmation"],["review","Optional reviews"],["reply","New time to review"],["upcoming","Upcoming sessions"],["awaiting","Requests awaiting approval"],...(tutor?
     [["pending","Needs a response"],["accepted","Accepted"],["declined","Declined"],["closed","Closed"]]:
@@ -127,7 +127,7 @@ function RequestList({role,compact,selected}){
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button></div>:<><h1>My <em>requests.</em></h1>
       <p>{role==="student"?"Track your requests and see contact details after acceptance.":"Respond to students and connect after acceptance."}</p></>}
     {!compact&&<div className="tabs">
-      {!compact&&["All","Pending","Accepted","Declined","Closed","Follow-up"].map(f=>
+      {!compact&&["All","Pending","Accepted","Declined","Closed"].map(f=>
         <button key={f} aria-pressed={f===filter} onClick={()=>setFilter(f)}>{f}</button>)}
       <button className="icon" aria-label="Refresh requests" onClick={()=>{reload(n=>n+1);setNotice("");}}><RotateCw/></button>
     </div>}

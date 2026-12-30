@@ -1131,7 +1131,7 @@ def update_notifications(body: InboxAction, response: Response, user: dict = Dep
 
 class SessionReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    op: Literal["report", "follow_up", "rate"]
+    op: Literal["report", "rate"]
     round: int = Field(strict=True, ge=1, le=2147483647)
     choice: int = Field(strict=True, ge=0, le=5)
 

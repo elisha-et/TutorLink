@@ -39,7 +39,7 @@ export default function SessionCalendar({items,role,now,renderCard}){
     return row.status==="pending"&&role==="tutor";
   });
   const after=sessions.filter(({outcome:o})=>o&&(
-    (["disputed","awaiting"].includes(o.status)&&o.answer===null)||o.follow_up||o.can_rate
+    (["disputed","awaiting"].includes(o.status)&&o.answer===null)||o.can_rate
   )).reverse();
   function keyboard(e){
     const delta={ArrowRight:1,ArrowLeft:-1,ArrowDown:7,ArrowUp:-7}[e.key];
@@ -113,7 +113,7 @@ export default function SessionCalendar({items,role,now,renderCard}){
         <span><strong>{row.course_code||row.subject}</strong> · {row[peer]} · {dayName(keyFor(row))}</span>
         <span className="link">{row.outcome.answer===null?
           row.outcome.status==="disputed"?"Reconfirm attendance":"Confirm attendance":
-          row.outcome.can_rate?"Rate your tutor · Optional":"Follow up"} →</span>
+          "Rate your tutor · Optional"} →</span>
       </Link>)}
     </section>}
   </>;

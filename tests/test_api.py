@@ -451,7 +451,7 @@ def test_session_reports(db):
     assert TestClient(main.app).post(url, json=data).status_code == 401
     for bad in [dict(actor="someone"), dict(course_code="MATH 156"), dict(tutor_id="other"),
                 dict(choice=0), dict(choice=6), dict(choice=True), dict(choice=1.1),
-                dict(op="report", choice=2), dict(op="follow_up", choice=3), dict(round=0)]:
+                dict(op="report", choice=2), dict(op="follow_up", choice=1), dict(round=0)]:
         assert client.post(url, json={**data, **bad}).status_code == 422
     db.rpc.assert_not_called()
     db.rpc.return_value.execute.return_value.data = {"stars": 4}

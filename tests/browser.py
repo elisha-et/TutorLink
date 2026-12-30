@@ -466,7 +466,7 @@ def check_outcome(browser,width):
     p=browser.new_page(viewport={"width":width,"height":830})
     p.set_default_timeout(6000)
     key=str(uuid4())
-    outcome=dict(status="awaiting",round=1,answer=None,previous=None,stars=None,can_rate=False,follow_up=False)
+    outcome=dict(status="awaiting",round=1,answer=None,previous=None,stars=None,can_rate=False)
     row=dict(id=key,status="accepted",course_code="MATH 156",subject="MATH 156 · Calculus I",
              tutor_id="t",tutor_name="Test Tutor",booking=dict(start="2020-04-15T14:00:00Z",minutes=30,revision=2),outcome=outcome)
     def handler(route):
@@ -478,8 +478,7 @@ def check_outcome(browser,width):
         if path=="/sessions/"+key+"/outcome":
             body=req.post_data_json
             assert body["round"]==outcome["round"] and set(body)=={"round","op","choice"}
-            if body["op"]=="follow_up":outcome.update(follow_up=bool(body["choice"]))
-            elif body["op"]=="report":
+            if body["op"]=="report":
                 if outcome["round"]==1:
                     assert body["choice"]==0
                     outcome.update(status="disputed",previous=False,round=2)
@@ -500,7 +499,7 @@ def check_outcome(browser,width):
     target=p.locator(".request-target")
     expect(target).to_be_focused()
     expect(target.locator(".star-picker")).to_have_count(0)
-    target.get_by_label("I need a follow-up").check()
+    expect(target.get_by_role("checkbox")).to_have_count(0)
     expect(target.get_by_text("Submit attendance")).to_be_disabled()
     target.get_by_label("It was missed").check()
     target.get_by_text("Submit attendance").click()
@@ -512,11 +511,11 @@ def check_outcome(browser,width):
     target.get_by_text("Submit rating · 4/5").click()
     expect(target).to_contain_text("You gave 4 out of 5 stars")
     p.reload()
-    expect(target.get_by_label("I need a follow-up")).to_be_checked()
+    expect(target.get_by_role("checkbox")).to_have_count(0)
     expect(target.locator(".star-picker")).to_have_count(0)
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
     p.close()
-    print("Attendance, correction, private follow-up and keyboard rating passed",width)
+    print("Attendance, correction and keyboard rating passed",width)
 
 
 def check_ratings(browser,width):
