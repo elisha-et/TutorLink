@@ -5,14 +5,14 @@ set local lock_timeout = '5s';
 -- always come from the booking. The caller cannot supply them or a final status.
 create table public.session_outcomes (
   request_id uuid primary key references public.help_requests(id) on delete cascade,
-  round_no integer not null default 1 check (round_no>0),
+  round_no integer not null default 1 check (round_no between 1 and 2),
   student_answer boolean,
   tutor_answer boolean,
   previous_student boolean,
   previous_tutor boolean,
   stars smallint check (stars between 1 and 5),
   check (stars is null or (student_answer is true and tutor_answer is true)),
-  check (student_answer is null or tutor_answer is null or student_answer=tutor_answer)
+  constraint attendance_pair check (round_no=2 or student_answer is null or tutor_answer is null or student_answer=tutor_answer)
 );
 alter table public.session_outcomes enable row level security;
 revoke all on public.session_outcomes from public,anon,authenticated,service_role;
@@ -62,7 +62,8 @@ returns jsonb language sql stable security definer set search_path='' as $$
   select coalesce(jsonb_object_agg(h.id,jsonb_build_object(
     'status',case when o.student_answer is true and o.tutor_answer is true then 'completed'
                   when o.student_answer is false and o.tutor_answer is false then 'missed'
-                  when o.round_no>1 then 'disputed' else 'awaiting' end,
+                  when o.round_no>2 or o.student_answer<>o.tutor_answer then 'unresolved'
+                  when o.round_no=2 then 'disputed' else 'awaiting' end,
     'round',coalesce(o.round_no,1),
     'answer',case when actor=h.student_id then o.student_answer else o.tutor_answer end,
     'previous',case when actor=h.student_id then o.previous_student else o.previous_tutor end,
@@ -104,6 +105,10 @@ begin
   if not found then
     o.request_id:=target; o.round_no:=1;
   end if;
+  -- A second mismatch is terminal. Older preview rows beyond round two
+  -- already disagreed twice. Preserve any previously agreed result.
+  if o.student_answer<>o.tutor_answer or (o.round_no>2 and
+     (o.student_answer is null or o.tutor_answer is null)) then return '"unresolved"'; end if;
   if expected is distinct from o.round_no then return '"stale"'; end if;
   if choice is null then return '"invalid"'; end if;
   if op='rate' and choice between 1 and 5 then
@@ -124,16 +129,18 @@ begin
     delete from public.request_notifications where request_id=target and recipient=actor
       and kind in ('attendance','reconfirm');
     if o.student_answer<>o.tutor_answer then
-      o.previous_student:=o.student_answer; o.previous_tutor:=o.tutor_answer;
-      o.student_answer:=null; o.tutor_answer:=null;
-      o.round_no:=o.round_no+1;
-      -- Only the first disagreement sends another bell prompt. Later rounds
-      -- remain actionable in My requests and on both dashboards.
-      if o.round_no=2 then
+      if o.round_no=1 then
+        o.previous_student:=o.student_answer; o.previous_tutor:=o.tutor_answer;
+        o.student_answer:=null; o.tutor_answer:=null;
+        o.round_no:=2;
         insert into public.request_notifications(recipient,audience,request_id,revision,kind,session_at)
         select person,role_name,target,0,'reconfirm',slot
         from (values(h.student_id,'student'),(h.tutor_id,'tutor')) v(person,role_name)
         on conflict do nothing;
+      else
+        -- Keep both final answers privately. No third round or new alert.
+        update public.request_notifications set dismissed_at=statement_timestamp()
+          where request_id=target and kind in ('attendance','reconfirm','review') and dismissed_at is null;
       end if;
     elsif o.student_answer and o.tutor_answer and h.course_code is not null then
       insert into public.request_notifications(recipient,audience,request_id,revision,kind,session_at)

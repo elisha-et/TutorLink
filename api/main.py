@@ -1140,6 +1140,8 @@ class SessionReport(BaseModel):
 def record_outcome(req_id: uuid.UUID, body: SessionReport, response: Response,
                    user: dict = Depends(get_current_user)):
     response.headers["Cache-Control"] = "private, no-store"
+    if body.op == "report" and body.round > 2:
+        raise HTTPException(409, "Attendance is closed. Refresh your requests.")
     if body.choice not in (range(1, 6) if body.op == "rate" else (0, 1)):
         raise HTTPException(422, "Invalid response")
     try:
@@ -1148,6 +1150,8 @@ def record_outcome(req_id: uuid.UUID, body: SessionReport, response: Response,
         )).execute().data
     except Exception:
         raise HTTPException(503, "Could not confirm the change. Refresh your requests.") from None
+    if result == "unresolved":
+        raise HTTPException(409, "Attendance is closed as unresolved. Refresh your requests.")
     if result == "forbidden":
         raise HTTPException(403, "This action is unavailable.")
     if not isinstance(result, dict):

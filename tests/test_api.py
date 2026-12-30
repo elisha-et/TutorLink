@@ -454,6 +454,12 @@ def test_session_reports(db):
                 dict(op="report", choice=2), dict(op="follow_up", choice=1), dict(round=0)]:
         assert client.post(url, json={**data, **bad}).status_code == 422
     db.rpc.assert_not_called()
+    assert client.post(url, json=dict(op="report", round=3, choice=1)).status_code == 409
+    db.rpc.assert_not_called()
+    db.rpc.return_value.execute.return_value.data = "unresolved"
+    for op in ["report", "rate"]:
+        closed = client.post(url, json=dict(op=op, round=2, choice=1))
+        assert closed.status_code == 409 and "unresolved" in closed.json()["detail"]
     db.rpc.return_value.execute.return_value.data = {"stars": 4}
     result = client.post(url, json=data)
     assert result.json() == {"stars": 4} and "no-store" in result.headers["cache-control"]

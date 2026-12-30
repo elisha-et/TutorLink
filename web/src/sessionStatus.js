@@ -6,7 +6,8 @@ export function reviewState(outcome,role){
 }
 
 export function outcomeLabel(outcome,role){
+  if(outcome?.status==="disputed"&&outcome.answer!=null)return "Waiting for response";
   return reviewState(outcome,role)??{
-    completed:"Completed",missed:"Missed",awaiting:"Awaiting confirmation",disputed:"Needs resolution"
+    completed:"Completed",missed:"Missed",awaiting:"Awaiting confirmation",disputed:"Needs resolution",unresolved:"Unresolved"
   }[outcome?.status];
 }

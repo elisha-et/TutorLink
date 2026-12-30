@@ -461,7 +461,7 @@ def check_inbox(browser, width):
     print("Dual-role inbox, exact navigation, dismiss, clear, recovery, stale target passed",width)
 
 
-def check_outcome(browser,width):
+def check_outcome(browser,width,disagree=False):
     from uuid import uuid4
     p=browser.new_page(viewport={"width":width,"height":830})
     p.set_default_timeout(6000)
@@ -484,7 +484,7 @@ def check_outcome(browser,width):
                     outcome.update(status="disputed",previous=False,round=2)
                 else:
                     assert body["choice"]==1
-                    outcome.update(status="completed",answer=True,can_rate=True)
+                    outcome.update(status="unresolved" if disagree else "completed",answer=True,can_rate=not disagree)
             else:
                 assert body["op"]=="rate" and body["choice"]==4
                 outcome.update(stars=4,can_rate=False)
@@ -505,8 +505,25 @@ def check_outcome(browser,width):
     target.get_by_text("Submit attendance").click()
     expect(target).to_contain_text("Needs resolution")
     expect(target.get_by_text("Reconfirm attendance")).to_be_disabled()
+    expect(target).to_contain_text("One final check")
     target.get_by_label("It happened").check()
     target.get_by_text("Reconfirm attendance").click()
+    if disagree:
+        expect(target.locator(".status")).to_have_text("Unresolved")
+        p.get_by_role("button",name="Unresolved",exact=True).click()
+        expect(target).to_contain_text("Attendance is closed")
+        expect(target.locator(".outcome input")).to_have_count(0)
+        p.reload()
+        expect(target.locator(".status")).to_have_text("Unresolved")
+        expect(target.locator(".outcome button")).to_have_count(0)
+        p.get_by_role("button",name="Use dark mode").click()
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        p.goto(origin)
+        p.locator(".agenda").wait_for()
+        expect(p.locator(".after-session")).to_have_count(0)
+        p.close()
+        print("Unresolved history, filter, no further prompts passed",width)
+        return
     expect(target.locator(".status")).to_have_text("Review ready")
     p.get_by_role("button",name="Review ready",exact=True).click()
     target.get_by_label("4 stars").press("Space")
@@ -560,6 +577,7 @@ with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     for w in (375,1360):
         check_outcome(browser,w)
+        check_outcome(browser,w,True)
         check_ratings(browser,w)
         check_inbox(browser,w)
     for role in ("student","tutor"):
