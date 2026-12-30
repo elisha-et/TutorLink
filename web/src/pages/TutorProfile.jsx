@@ -1,3 +1,4 @@
+import {meetingUrl} from "../meeting";
 import CourseEvidence from "../components/CourseEvidence";
 import {useNavigate} from "react-router-dom";
 import Photo from "../components/Photo";
@@ -20,7 +21,8 @@ export default function TutorProfile() {
   const [codes, setCodes] = useState(null);
   const [legacy, setLegacy] = useState([]);
   const [draft, setDraft] = useState("");
-  const [schedulingLink, setSchedulingLink] = useState("");
+  const [originalLink,setOriginalLink]=useState("");
+  const [meetingLink, setMeetingLink] = useState("");
   const [saved,resetEvidence] = useState(0);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -68,7 +70,8 @@ export default function TutorProfile() {
           setBio(tutorProfile.bio || "");
           setCodes(tutorProfile.course_codes);
           setLegacy(tutorProfile.subjects || []);
-          setSchedulingLink(tutorProfile.scheduling_link || "");
+          setOriginalLink(tutorProfile.scheduling_link || "");
+          setMeetingLink(tutorProfile.scheduling_link || "");
         }
 
       } catch {
@@ -95,6 +98,11 @@ export default function TutorProfile() {
       return;
     }
 
+    const link=meetingLink.trim();
+    if(link && link!==originalLink && !meetingUrl(link)){
+      setErr("Enter a secure Google Meet or Zoom meeting link, or leave it blank.");
+      return;
+    }
     setSaving(true);
     try {
       // Update base profile
@@ -117,11 +125,12 @@ export default function TutorProfile() {
           id: user.id,
           bio: bio.trim(),
           course_codes: codes,
-          scheduling_link: schedulingLink.trim() || null,
+          scheduling_link: link || null,
         });
 
       if (tutorError) throw tutorError;
 
+      setOriginalLink(link);
       resetEvidence(n=>n+1);
       setMsg("Profile saved successfully!");
       await refreshProfile();
@@ -223,16 +232,19 @@ export default function TutorProfile() {
           </label>
 
           <label className="label">
-            <span>Scheduling Link</span>
+            <span>Meeting link (optional)</span>
             <input
               className="input"
-              placeholder="https://calendly.com/yourname"
-              value={schedulingLink}
-              onChange={(e) => setSchedulingLink(e.target.value)}
+              placeholder="https://meet.google.com/abc-defg-hij"
+              inputMode="url" autoComplete="off" aria-label="Meeting link"
+              value={meetingLink}
+              onChange={(e) => setMeetingLink(e.target.value)}
               disabled={saving}
             />
             <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Calendly, Cal.com, or any booking link
+              Paste a Google Meet or Zoom link you created. Students can see it in View contact after you accept. This same link is shared across your sessions, so use a waiting room or admit guests individually.
+              {originalLink && meetingLink===originalLink && !meetingUrl(originalLink) &&
+                <strong> Your earlier link is saved but hidden. Replace it with a meeting link to share it.</strong>}
             </span>
           </label>
 

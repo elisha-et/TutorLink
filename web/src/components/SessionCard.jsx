@@ -1,3 +1,4 @@
+import {meetingUrl} from "../meeting";
 import {outcomeLabel} from "../sessionStatus";
 import SessionOutcome from "./SessionOutcome";
 import {useAuth} from "../auth";
@@ -15,6 +16,7 @@ export default function SessionCard({row,role,changed,reload}){
   const [choice,choose]=useState(null);
   const [retry,refresh]=useState(0);
   const student=role==="student";
+  const meeting=meetingUrl(contact?.scheduling_link);
   const peer=student?"tutor":"student";
   const {user}=useAuth();
   const tutorId=student?row.tutor_id:user.id;
@@ -42,7 +44,7 @@ export default function SessionCard({row,role,changed,reload}){
         a.download="tutorlink.ics";a.href=URL.createObjectURL(data);a.click();
         setTimeout(()=>URL.revokeObjectURL(a.href),1500);
       }else if(op==="contact"){
-        setContact(contact?null:(await getContactInfo(row.id))[peer]);
+        setContact(contact?null:await getContactInfo(row.id,peer));
       }else{
         const {data}=await api.post(url,{op,revision:b.revision,...(op==="propose"?choice:{})});
         changed(data,op);
@@ -96,7 +98,7 @@ export default function SessionCard({row,role,changed,reload}){
       <div className="actions">{button("calendar","Download .ics")}{button("contact",contact?"Hide contact":"View contact")}</div>
       <small>Calendar downloads don’t update automatically.</small>
       {contact&&<p>{contact.phone?<a className="link" href={"tel:"+contact.phone}>{contact.phone}</a>:"No phone number shared."}
-        {/^https:\/\//i.test(contact.scheduling_link)&&<> · <a className="link" href={contact.scheduling_link} target="_blank" rel="noreferrer">Tutor’s link</a></>}</p>}
+        {meeting&&<> · <a className="link" href={meeting} target="_blank" rel="noreferrer">Meeting link</a></>}</p>}
     </>}
     {busy&&<p role="status">Working…</p>}
     {error&&<p role="alert">{error}</p>}

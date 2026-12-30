@@ -44,9 +44,9 @@ export async function getTutor(tutorId) {
 /**
  * Get contact information for an accepted help request
  * @param {string} requestId - The help request UUID
- * @returns {Promise<{student: {name, phone}, tutor: {name, phone, scheduling_link}}>}
+ * @param {"student"|"tutor"} peer - The other participant. Both use the tutor’s meeting link.
  */
-export async function getContactInfo(requestId) {
-  const response = await api.get(`/help-requests/${requestId}/contact`);
-  return response.data;
+export async function getContactInfo(requestId,peer) {
+  const {data} = await api.get(`/help-requests/${requestId}/contact`);
+  return peer ? {...data[peer],scheduling_link:data.tutor?.scheduling_link} : data;
 }

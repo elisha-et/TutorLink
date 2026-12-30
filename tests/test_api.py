@@ -485,3 +485,16 @@ def test_course_ratings(db):
     assert calc["rating"]["average"] is None and not calc["matched"]
     db.rpc.side_effect = RuntimeError("unavailable")
     assert TestClient(main.app).get("/tutors/search").json()[0]["ratings_unavailable"]
+
+
+def test_private_meeting(db):
+    link='https://meet.google.com/abc-defg-hij'
+    db.table().select().eq().single().execute().data=dict(student_id='s',tutor_id='t',status='accepted',
+        name='Example',scheduling_link=link)
+    for who in ('s','t'):
+        db.auth.get_user.return_value.user.id=who
+        r=client.get('/help-requests/1/contact')
+        assert r.json()['tutor']['scheduling_link']==link and 'no-store' in r.headers['cache-control']
+    for status in ('pending','closed','declined'):
+        db.table().select().eq().single().execute().data['status']=status
+        assert client.get('/help-requests/1/contact').status_code==403

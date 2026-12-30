@@ -151,3 +151,27 @@ def test_isolated_luna_diagnostic(monkeypatch):
     output['output'][0]['content'][0]['text']='{"grades":["B","B"]}'
     assert tester.post(endpoint).status_code==422
     assert all(args.args[0]=='review_luna_reserve' for args in guard.rpc.call_args_list)
+
+
+def test_period_fixture(monkeypatch):
+    call=Mock()
+    monkeypatch.setattr(cc.httpx,'post',call)
+    pages=cc.read_pdf(sample("periods",name,email))
+    assert len(pages)==2
+    outcome,skipped=cc.evaluate(pages,name,email,True,True)
+    assert outcome==dict(passed=['CHEM 003','CHEM 141','MATH 156','PHYS 013'],
+                         failed=['MATH 157'],method='local')
+    assert skipped==1
+    call.assert_not_called()
+    for changed in (pages[::-1],pages[:1],[pages[0].replace(name,"Other Sample"),pages[1]]):
+        with pytest.raises(HTTPException):
+            cc.evaluate(changed,name,email,demo=True)
+    with pytest.raises(HTTPException,match='independent account'):
+        cc.evaluate(pages,name,email)
+    for edit in ('Calculus II 3 B 9.00','Calculus I 3 B 12.00','Calculus I 3 B 9.00 Yes',
+                 'Calculus I 3 B 9.00\nMATH 156 Calculus I 3 B 9.00','Calculus I 3 In Progress 0.00'):
+        result,_=cc.evaluate([pages[0].replace('Calculus I 3 B 9.00',edit),pages[1]],name,email,demo=True)
+        assert 'MATH 156' not in result['passed']
+    variant=[p.replace('Page 1 / 2','Page 1 of 2').replace('Course Title Credits','Course Title\nCredits')
+             .replace('B-','B−').replace('MATH 156','MATH-156') for p in pages]
+    assert cc.evaluate(variant,name,email,demo=True)[0]==outcome

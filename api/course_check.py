@@ -10,6 +10,7 @@ import unicodedata
 import httpx
 from fastapi import HTTPException
 from catalog import COURSES
+import period_table
 
 MAX_BYTES = 3 * 1024 * 1024
 PASS = {'A+', 'A', 'A-', 'B+', 'B'}
@@ -84,6 +85,13 @@ def assisted(rows):
 
 
 def evaluate(pages, name, email, consent=False, demo=False, usage=None):
+    if re.search(r"Prepared On:|Quality Points Repeated",pages[0],re.I):
+        fixture=demo and all(page.startswith("SYNTHETIC DEMO ONLY") for page in pages)
+        rows,skipped=period_table.parse(pages,name,email,fixture)
+        if not rows or len(rows)>180 or (not demo and any("SYNTHETIC DEMO" in p for p in pages)):
+            raise HTTPException(422,NO_ROWS)
+        return dict(passed=sorted(c for c,g in rows.items() if g in PASS),
+                    failed=sorted(c for c,g in rows.items() if g not in PASS), method="local"),skipped
     evidence, ambiguous, extra = {}, set(), []
     for page in pages:
         identity(page,name,email)

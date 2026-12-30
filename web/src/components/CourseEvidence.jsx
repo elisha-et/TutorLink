@@ -3,7 +3,7 @@ import {api} from "../api";
 import {FileCheck2, Download} from "lucide-react";
 
 const path="/me/course-evidence";
-const labels={mixed:"Mixed grades",replacement:"Updated grades",mismatch:"Different owner",unreadable:"Unreadable",uncertain:"Unmatched courses"};
+const labels={periods:"Academic periods",mixed:"Mixed grades",replacement:"Updated grades",mismatch:"Different owner",unreadable:"Unreadable",uncertain:"Unmatched courses"};
 const preview=import.meta.env.VITE_REVIEW_MODE==="true";
 const sampleFile=async kind=>(await api.get(path+"/sample/"+kind,{responseType:"blob"})).data;
 const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer()))).join(",");
@@ -73,7 +73,7 @@ export default function CourseEvidence({courses}){
       setState({...state,...data});select(data.published);
       say("Checked. Eligible in this file: "+(data.passed.join(", ")||"none")+". "+
         (data.ineligible.length?"Below B: "+data.ineligible.join(", ")+". ":"")+
-        (data.skipped?data.skipped+" unclear or unmatched course(s) skipped. ":"")+
+        (data.skipped?data.skipped+" incomplete, repeated or unclear course(s) skipped. ":"")+
         "Your PDF was discarded.");
     }catch(e){fail(e.response?.data?.detail || "Check interrupted. Refresh to confirm your current badges.");}
     finally{setBusy(false);allow(false);assist(false);if(file.current)file.current.value="";}
@@ -117,7 +117,7 @@ export default function CourseEvidence({courses}){
           onChange={()=>{allow(false);assist(false);fail("");say("");}}/>
       </label>
       <details><summary>Which records work?</summary>
-        <p>Use an original text export with Howard University, a transcript heading, your full profile name and confirmed Howard email on every page. Rows need an exact code, catalog title and final letter grade. Scans, logos, protected files and mixed transfer or in-progress sections aren’t supported yet.</p>
+        <p>Try Academic periods for a two-page example. We check course codes, titles, final grades and quality points. In-progress and repeated rows don’t qualify. Scans, images and protected files aren’t supported. Outside this demo we need independent proof of ownership. A name and student ID alone aren’t enough.</p>
       </details>
       <p>TutorLink discards the PDF after checking it. We keep eligible course codes, check dates and method privately. A new clear grade below B removes the badge for that course. Missing or unclear courses keep their previous status.</p>
       <label className="check"><input required type="checkbox" disabled={busy} checked={consent} onChange={e=>allow(e.target.checked)}/>

@@ -542,7 +542,7 @@ def get_my_roles(current_user: dict = Depends(get_current_user)):
 async def private_images(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
-    if path.startswith(("/photos/", "/me/photo/", "/me/course-evidence", "/tutors/transcript")) or (path.startswith("/help-requests/") and path.endswith(("/photo", "/tutor-photo"))):
+    if path.endswith("/contact") or path.startswith(("/photos/", "/me/photo/", "/me/course-evidence", "/tutors/transcript")) or (path.startswith("/help-requests/") and path.endswith(("/photo", "/tutor-photo"))):
         response.headers["Cache-Control"] = "private, no-store"
         response.headers.add_vary_header("Authorization")
         response.headers["X-Content-Type-Options"] = "nosniff"

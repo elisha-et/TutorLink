@@ -1,3 +1,4 @@
+import {meetingUrl} from "../meeting";
 import {reviewState} from "../sessionStatus";
 import SessionCalendar from "../components/SessionCalendar";
 import SessionCard from "../components/SessionCard";
@@ -13,6 +14,7 @@ function RequestCard({row,role,update}) {
   const [confirm,setConfirm]=useState(false);
   const [contact,setContact]=useState(null);
   const student=role==="student";
+  const meeting=meetingUrl(contact?.scheduling_link);
   const peer=student?"tutor":"student";
   const name=row[peer+"_name"];
   const active=["pending","accepted"].includes(row.status);
@@ -21,7 +23,7 @@ function RequestCard({row,role,update}) {
     try {
       if(status==="contact"){
         if(contact)setContact(null);
-        else setContact((await getContactInfo(row.id))[peer]);
+        else setContact(await getContactInfo(row.id,peer));
       }else{
         await api.patch("/help-requests/"+row.id,{status});
         setContact(null);setConfirm(false);update(row.id,status);
@@ -50,8 +52,8 @@ function RequestCard({row,role,update}) {
     </div>}
     {contact&&row.status==="accepted"&&<div className="actions">
       {contact.phone&&<a className="link" href={"tel:"+contact.phone}>{contact.phone}</a>}
-      {/^https:\/\//i.test(contact.scheduling_link)&&<a className="link" target="_blank" rel="noreferrer" href={contact.scheduling_link}>Tutor’s scheduling link <ArrowUpRight/></a>}
-      {!contact.phone&&!/^https:\/\//i.test(contact.scheduling_link)&&"No contact details shared yet."}
+      {meeting&&<a className="link" target="_blank" rel="noreferrer" href={meeting}>Meeting link <ArrowUpRight/></a>}
+      {!contact.phone&&!meeting&&"No contact details shared yet."}
     </div>}
     {error&&<p role="alert">{error}</p>}
   </article>;
