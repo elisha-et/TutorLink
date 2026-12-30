@@ -6,6 +6,7 @@ import {useAuth} from "../auth";
 import "./notifications.css";
 
 const labels={
+  attendance:"Confirm session attendance",reconfirm:"Reconfirm session attendance",review:"Your session is complete · Rate your tutor",
   requested:"New help request",accepted:"Request accepted",confirmed:"Session confirmed",
   declined:"Request declined",closed:"Request closed",cancelled:"Booking cancelled",
   proposed:"New time proposed",approved:"New time confirmed",rejected:"Time change declined",
@@ -55,12 +56,19 @@ export default function Notifications({closeMenu}){
   useEffect(()=>{
     const resume=()=>refresh();
     resume();
+    const sync=()=>{
+      // An earlier poll may still include a prompt just resolved by the user.
+      pending.current?.abort();pending.current=null;
+      refresh(true);
+    };
+    window.addEventListener("inbox-refresh",sync);
     const timer=setInterval(resume,60000);
     document.addEventListener("visibilitychange",resume);
     window.addEventListener("focus",resume);
     return ()=>{
       pending.current?.abort();pending.current=null;
       clearInterval(timer);
+      window.removeEventListener("inbox-refresh",sync);
       document.removeEventListener("visibilitychange",resume);
       window.removeEventListener("focus",resume);
     };

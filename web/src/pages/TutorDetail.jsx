@@ -1,3 +1,4 @@
+import {TutorRating} from "../components/Rating";
 import {useEffect,useState} from "react";
 import {useLocation,Link,useParams} from "react-router-dom";
 import {ArrowLeft,ArrowRight} from "lucide-react";
@@ -42,8 +43,8 @@ export default function TutorDetail(){
     {error?<p role="alert">This tutor is unavailable.</p>:!tutor?<p>Loading tutor…</p>:
       <section className="panel detail">
         <div className="intro"><Avatar name={tutor.name} url={"/photos/tutors/"+tutor_id}/>
-          <div><small>Peer tutor</small><h1>{tutor.name}</h1><p>{tutor.bio}</p></div></div>
-        <h2>Courses</h2><CourseList tutor={tutor}/>
+          <div><small>Peer tutor</small><h1>{tutor.name}</h1><TutorRating tutor={tutor}/><p>{tutor.bio}</p></div></div>
+        <h2>Courses</h2><CourseList tutor={tutor} showRatings/>
         <h2>Choose a time</h2>
         <p>Select a highlighted date, then a start time. You’ll review your request before sending it. The tutor must approve your session.</p>
         <SlotPicker key={tutor_id+search} tutor={tutor_id} choice={choice} choose={choose}

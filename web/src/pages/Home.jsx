@@ -1,21 +1,22 @@
 import {createElement,useEffect,useRef,useState} from "react";
 import {Link,useNavigate,useLocation,useNavigationType} from "react-router-dom";
-import {ArrowRight,BookOpen,ContactRound,FileText,Search,UserRound} from "lucide-react";
+import {ArrowRight,BookOpen,CalendarDays,Clock,Bell,Star,Search,UserRound} from "lucide-react";
 import {CourseBox,CatalogSource} from "../components/Courses";
 import {useAuth} from "../auth";
 import Requests from "./StudentRequests";
 import TutorSetup from "../components/TutorSetup";
 
 const steps=[
-  ["Find your course","Search by course name, code or a familiar nickname like “orgo.”"],
-  ["Choose a tutor","Compare profiles and availability to find someone who fits your needs."],
-  ["Request help","Describe what you’re working on. Once your tutor accepts, you can contact them directly."]
+  ["Find your course","Search by course code, name or a nickname like “orgo.” Narrow your results by date, time and session length."],
+  ["Choose a tutor","Compare profiles, reviews for your course and open times. Pick a 30 or 60 minute session."],
+  ["Request a time","Your tutor can accept or suggest another time. Once confirmed, connect directly and agree on where to meet."]
 ];
 const features=[
-  [BookOpen,"Howard courses","Look up the exact class on your syllabus, from MATH 156 to CHEM 141."],
-  [UserRound,"Tutor profiles","Read a tutor’s introduction, see the courses they offer and check when they’re available."],
-  [FileText,"Help requests","Select a time when you ask for help and follow each request from your dashboard."],
-  [ContactRound,"Contact after acceptance","Phone numbers and scheduling links stay private until a tutor accepts a request."]
+  [BookOpen,"Start with your syllabus","Find peers who offer the exact Howard course you’re taking."],
+  [Clock,"See when tutors are free","Choose an open time in Eastern time. Either person can propose a change, and both agree before it moves."],
+  [CalendarDays,"Keep track of sessions","See confirmed sessions on your dashboard and download them to your calendar."],
+  [Bell,"Catch up in one place","Open the bell for requests, time changes and reminders. Student and tutor updates share one inbox."],
+  [Star,"Reviews tied to a course","After both people confirm a session happened, the student can leave a star rating for that course."]
 ];
 
 export default function Home(){
@@ -55,8 +56,8 @@ export default function Home(){
   }
   return <div className="landing">
     <section className="hero">
-      <h1>Get help from someone who’s<br className="desktop"/> taken <em>your course.</em></h1>
-      <p>Peer tutoring for Howard students.</p>
+      <h1>Find a peer tutor for<br className="desktop"/> <em>your course.</em></h1>
+      <p>Search Howard courses, compare tutors and request a time that works for you.</p>
       <form className="subject-search-form" onSubmit={e=>{e.preventDefault();go(query);}}>
         <div className="entry"><Search/><CourseBox home value={query} onChange={setQuery} onPick={go}/></div>
         <button className="btn btn-primary">Find tutors</button>

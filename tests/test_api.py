@@ -41,7 +41,8 @@ def test_auth(db):
 def test_private(db):
     db.auth.get_user.return_value.user.id='other'
     db.table().select().eq().single().execute().data = dict(id="t", scheduling_link="private", transcript_verification_status="pending")
-    assert set(client.get("/tutors/t").json()) == {"tutor_id","name","bio","subjects","availability","is_verified","courses","legacy"}
+    db.rpc.return_value.execute.return_value.data = {}
+    assert set(client.get("/tutors/t").json()) == {"tutor_id","name","bio","subjects","availability","is_verified","courses","legacy","rating"}
     with pytest.raises(HTTPException):
         owned_extension("t", "other/00000000-0000-4000-8000-000000000001.pdf")
     with pytest.raises(HTTPException):
@@ -442,3 +443,44 @@ def test_inbox(db):
     db.rpc.side_effect = RuntimeError("private")
     res = client.get(url)
     assert res.status_code == 503 and "private" not in res.text
+
+
+def test_session_reports(db):
+    url = "/sessions/00000000-0000-4000-8000-000000000002/outcome"
+    data = dict(op="rate", round=2, choice=4)
+    assert TestClient(main.app).post(url, json=data).status_code == 401
+    for bad in [dict(actor="someone"), dict(course_code="MATH 156"), dict(tutor_id="other"),
+                dict(choice=0), dict(choice=6), dict(choice=True), dict(choice=1.1),
+                dict(op="report", choice=2), dict(op="follow_up", choice=1), dict(round=0)]:
+        assert client.post(url, json={**data, **bad}).status_code == 422
+    db.rpc.assert_not_called()
+    assert client.post(url, json=dict(op="report", round=3, choice=1)).status_code == 409
+    db.rpc.assert_not_called()
+    db.rpc.return_value.execute.return_value.data = "unresolved"
+    for op in ["report", "rate"]:
+        closed = client.post(url, json=dict(op=op, round=2, choice=1))
+        assert closed.status_code == 409 and "unresolved" in closed.json()["detail"]
+    db.rpc.return_value.execute.return_value.data = {"stars": 4}
+    result = client.post(url, json=data)
+    assert result.json() == {"stars": 4} and "no-store" in result.headers["cache-control"]
+    db.rpc.assert_called_with("outcome_action", dict(actor="t", target=url.split("/")[2], op="rate", expected=2, choice=4))
+    for error, code in [("forbidden",403), ("ineligible",409), ("stale",409)]:
+        db.rpc.return_value.execute.return_value.data = error
+        assert client.post(url, json=data).status_code == code
+    db.rpc.side_effect = RuntimeError("private")
+    assert client.post(url, json=data).status_code == 503
+
+
+def test_course_ratings(db):
+    db.table().select().execute().data = [dict(id="t", course_codes=["CHEM 141", "MATH 156"])]
+    db.rpc.return_value.execute.return_value.data = {"t": {
+        "overall": dict(count=3, average=4.33, completed=4),
+        "CHEM 141": dict(count=2, average=4, completed=3),
+        "MATH 157": dict(count=1, average=5, completed=1)}}
+    res = TestClient(main.app).get("/tutors/search?course=orgo").json()[0]
+    assert res["rating"]["average"] == 4.33
+    orgo, calc = res["courses"]
+    assert orgo["rating"]["count"] == 2 and orgo["matched"]
+    assert calc["rating"]["average"] is None and not calc["matched"]
+    db.rpc.side_effect = RuntimeError("unavailable")
+    assert TestClient(main.app).get("/tutors/search").json()[0]["ratings_unavailable"]

@@ -25,7 +25,7 @@ export default function App() {
   const {pathname}=useLocation();
   useEffect(()=>{if(pathname!=="/")window.scrollTo(0,0);},[pathname]);
   return (<>
-    {import.meta.env.VITE_REVIEW_MODE === "true" && <div className="review" role="note">Phase 3 preview · Synthetic profiles only · Use demo accounts and fictional photos</div>}
+    {import.meta.env.VITE_REVIEW_MODE === "true" && <div className="review" role="note">Phase 4 preview · Synthetic profiles only · Use demo accounts and fictional photos</div>}
     <NavBar/>
     <main>
       <Routes>

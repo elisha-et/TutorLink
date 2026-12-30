@@ -1,3 +1,4 @@
+import {Rating,TutorRating} from "../components/Rating";
 import {dayName,clock,dateKey,addDay,steps,sessionTime} from "../dates";
 import {useEffect, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
@@ -26,6 +27,7 @@ function Discovery() {
   const [course,setCourse]=useState(term);
   const [availability,setAvailability]=useState(when);
   const [verified,setVerified]=useState(only);
+  const [order,setOrder]=useState("default");
   const [results,setResults]=useState([]);
   const [state,setState]=useState("loading");
   const [attempt,retry]=useState(0);
@@ -39,6 +41,21 @@ function Discovery() {
     return ()=>{live=false;};
   },[key,term,when,at,minutes,only,attempt,loading,user?.id]);
   const visible=results.filter(t=>t.tutor_id!==user?.id);
+  function relevant(t){
+    if(!term)return t.rating;
+    const selected=t.courses?.filter(c=>c.matched);
+    return selected?.length===1?selected[0].rating:null;
+  }
+  // A broad alias may span several courses. Never sort those by an unrelated
+  // overall score. Leave new tutors in their original positions.
+  const sortable=visible.length>1&&visible.every(t=>relevant(t))&&
+    (!term||new Set(visible.map(t=>t.courses.find(c=>c.matched)?.code)).size===1);
+  if(sortable&&order==="rating"){
+    const rated=visible.filter(t=>relevant(t)?.count).sort((a,b)=>
+      relevant(b).average-relevant(a).average||relevant(b).count-relevant(a).count);
+    let i=0;
+    visible.forEach((t,index)=>{if(relevant(t)?.count)visible[index]=rated[i++];});
+  }
   function submit(code,reset=false){
     const next=new URLSearchParams();
     if(code.trim())next.set("q",code.trim());
@@ -90,13 +107,23 @@ function Discovery() {
             <a className="link" href="https://ous.howard.edu/academic-resources/ace-learning-support-services" target="_blank" rel="noreferrer">ACE tutoring <ArrowUpRight/></a></div>
         </div>}
       </div>
+      {state==="ready"&&sortable&&<label className="rating-sort">Sort by
+        <select value={order} onChange={e=>setOrder(e.target.value)}>
+          <option value="default">Default order</option>
+          <option value="rating">{term?"Course rating":"Overall rating"}</option>
+        </select>
+        {order==="rating"&&<small>Tutors without reviews keep their place.</small>}
+      </label>}
       {state==="ready"&&<div className="cards">{visible.map(t=>
         <Link key={t.tutor_id} className="profile-card" to={"/tutors/"+t.tutor_id+search}>
           <Avatar name={t.name} url={"/photos/tutors/"+t.tutor_id}/>
-          <div className="identity"><h3>{t.name}</h3><p>{t.bio}</p>
+          <div className="identity"><h3>{t.name}</h3>
+            {term&&!t.ratings_unavailable?t.courses?.filter(c=>c.matched).map(c=>
+              <Rating key={c.code} label={c.code} stats={c.rating}/>):<TutorRating tutor={t}/>}
+            <p>{t.bio}</p>
             {t.first_slot&&<p className="session-date">{sessionTime({start:t.first_slot,minutes})}</p>}<span className="link">View profile <ArrowRight/></span></div>
           <div className="card-courses">
-            <CourseList tutor={{...t,courses:[...(t.courses||[])].sort((a,b)=>Number(b.code===term)-Number(a.code===term)).slice(0,3)}}/>
+            <CourseList tutor={{...t,courses:[...(t.courses||[])].sort((a,b)=>Number(b.matched||b.code===term)-Number(a.matched||a.code===term)).slice(0,3)}}/>
             {t.courses?.length>3&&<small>+ {t.courses.length-3} more courses</small>}
           </div>
         </Link>)}</div>}

@@ -1,3 +1,4 @@
+import {outcomeLabel,reviewState} from "../sessionStatus";
 import {useRef,useState} from "react";
 import {CalendarDays,ChevronLeft,ChevronRight} from "lucide-react";
 import {Link} from "react-router-dom";
@@ -38,6 +39,9 @@ export default function SessionCalendar({items,role,now,renderCard}){
     if(b?.proposal)return b.proposal.by!==role;
     return row.status==="pending"&&role==="tutor";
   });
+  const after=sessions.filter(({outcome:o})=>o&&(
+    (["disputed","awaiting"].includes(o.status)&&o.answer===null)||reviewState(o,role)==="Review ready"
+  )).reverse();
   function keyboard(e){
     const delta={ArrowRight:1,ArrowLeft:-1,ArrowDown:7,ArrowUp:-7}[e.key];
     const d=delta?addDay(selected,delta):e.key==="PageUp"?move(selected,-1):e.key==="PageDown"?move(selected,1):
@@ -81,6 +85,7 @@ export default function SessionCalendar({items,role,now,renderCard}){
           <summary><time dateTime={row.booking.start}>{timeName(row.booking.start)} · {row.booking.minutes} min</time>
             <strong>{row.course_code||row.subject}</strong>
             <span>{role==="student"?"Tutor":"Student"} · {row[peer]}</span>
+            {row.outcome&&<small>{outcomeLabel(row.outcome,role)}</small>}
             {row.booking.proposal&&stamp(row)>now&&<small>New time proposed · Original time confirmed</small>}
           </summary>
           {renderCard(row)}
@@ -101,5 +106,16 @@ export default function SessionCalendar({items,role,now,renderCard}){
       </details>)}
       {needs.length>3&&<Link className="link" to={"/"+role+"/requests"}>View all {needs.length} requests needing attention</Link>}
     </section>
+    {!!after.length&&<section className="attention">
+      <div className="row-title"><h2>After your sessions</h2>
+        <Link className="link" to={"/"+role+"/requests"}>View all</Link></div>
+      {after.slice(0,4).map(row=><Link className="after-session" key={row.id}
+        to={"/"+role+"/requests?request="+row.id}>
+        <span><strong>{row.course_code||row.subject}</strong> · {row[peer]} · {dayName(keyFor(row))}</span>
+        <span className="link">{row.outcome.answer===null?
+          row.outcome.status==="disputed"?"Reconfirm attendance":"Confirm attendance":
+          "Rate your tutor · Optional"} →</span>
+      </Link>)}
+    </section>}
   </>;
 }
