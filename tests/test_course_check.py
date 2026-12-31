@@ -75,11 +75,11 @@ def test_luna_independent_agreement(monkeypatch):
             assert 'MATH 157' in result['failed'] and result['method']=='assisted'
         body=call.call_args.kwargs['json']
         assert body['model']=='gpt-6-luna' and not body['store']
-        assert body['input']=='[["MATH 157", "3.00", "B-"]]'
+        assert body['input']=='[["MATH 157", "B-"]]'
 
 
 def test_api(db,monkeypatch):
-    monkeypatch.setattr(main.app.state,'synthetic_evidence',True)
+    monkeypatch.setattr(main.app.state,'synthetic_evidence',True,raising=False)
     db.auth.get_user.return_value.user.email=email
     db.table().select().eq().single().execute().data={'name':name}
     reserve={'name':name,'email':email,'binding':'binding','revision':1}
@@ -142,7 +142,7 @@ def test_isolated_luna_diagnostic(monkeypatch):
     assert call.call_count==1
     assert call.call_args.args==('https://api.openai.com/v1/responses',)
     body=call.call_args.kwargs['json']
-    assert body['input']=='[["MATH 156", "3.00", "B"], ["MATH 157", "3.00", "B-"]]'
+    assert body['input']=='[["MATH 156", "B"], ["MATH 157", "B-"]]'
     assert body['model']=='gpt-6-luna' and not body['store'] and body['text']['format']['strict']
     assert body['max_output_tokens']==640
     output['model']='other'
@@ -166,8 +166,10 @@ def test_period_fixture(monkeypatch):
     for changed in (pages[::-1],pages[:1],[pages[0].replace(name,"Other Sample"),pages[1]]):
         with pytest.raises(HTTPException):
             cc.evaluate(changed,name,email,demo=True)
-    with pytest.raises(HTTPException,match='independent account'):
+    with pytest.raises(HTTPException):
         cc.evaluate(pages,name,email)
+    clean=[s.replace('SYNTHETIC DEMO ONLY / NO ACADEMIC VALUE','Academic record') for s in pages]
+    assert cc.evaluate(clean,'  AVERY  SaMPle  ',email)[0]==outcome
     for edit in ('Calculus II 3 B 9.00','Calculus I 3 B 12.00','Calculus I 3 B 9.00 Yes',
                  'Calculus I 3 B 9.00\nMATH 156 Calculus I 3 B 9.00','Calculus I 3 In Progress 0.00'):
         result,_=cc.evaluate([pages[0].replace('Calculus I 3 B 9.00',edit),pages[1]],name,email,demo=True)
@@ -175,3 +177,60 @@ def test_period_fixture(monkeypatch):
     variant=[p.replace('Page 1 / 2','Page 1 of 2').replace('Course Title Credits','Course Title\nCredits')
              .replace('B-','B−').replace('MATH 156','MATH-156') for p in pages]
     assert cc.evaluate(variant,name,email,demo=True)[0]==outcome
+
+
+@pytest.mark.parametrize('label', ['A B', 'Avery', 'Avery S', 'Avery Sample Jr', 'Unknown Name',
+                                   'Avery Sample2', 'Avery Other', 'Avery S.', 'Xx Yyy'])
+def test_account_mismatch(label):
+    pages=cc.read_pdf(sample('periods',name,email))
+    with pytest.raises(HTTPException):
+        cc.evaluate(pages,label,email,demo=True)
+
+
+def test_no_email_identity():
+    from record_identity import match_identity
+    match_identity(["Student Name: Álex  O’Neil"],"álex o'neil",email)
+    for extra in ["Student Name: Someone Else","Email: other@bison.howard.edu","Email: unreadable",
+                  "Student ID: 000001\nStudent ID: 000002","Date of Birth: x\nDate of Birth: y"]:
+        with pytest.raises(HTTPException):
+            match_identity(["Student Name: "+name+"\n"+extra],name,email)
+    with pytest.raises(HTTPException):
+        match_identity(["Student Name: "+name],name,"outside@example.invalid")
+
+
+def test_luna_pdf_upload(db,monkeypatch):
+    monkeypatch.setattr(main.app.state,'synthetic_evidence',True,raising=False)
+    monkeypatch.setenv('OPENAI_API_KEY','fixture')
+    db.auth.get_user.return_value.user.email=email
+    calls=[]
+    def rpc(op,args):
+        calls.append((op,args))
+        if op=='review_upload_reserve':
+            return Mock(execute=lambda:Mock(data=True))
+        if args['operation']=='reserve':
+            return Mock(execute=lambda:Mock(data=dict(name=name,email=email,binding='x',revision=1)))
+        return Mock(execute=lambda:Mock(data={'published':[],'revision':2}))
+    db.rpc.side_effect=rpc
+    model=Mock()
+    monkeypatch.setattr(cc.httpx,'post',model)
+    ai={**headers,'X-Transcript-Consent':'luna'}
+    pdf=sample('luna',name,email)
+    assert client.post(path,content=pdf,headers=headers).status_code==400
+    assert client.post(path,content=pdf+b' ',headers=ai).status_code==422
+    assert client.post(path,content=sample('mixed',name,email),headers=ai).status_code==400
+    model.assert_not_called()
+    assert all(op!='review_upload_reserve' for op,_ in calls)
+    model.side_effect=TimeoutError
+    assert client.post(path,content=pdf,headers=ai).status_code==422
+    model.side_effect=None
+    part={'type':'output_text','text':'{"grades":["B","A"]}'}
+    model.return_value.json.return_value=dict(model='gpt-6-luna',status='completed',
+        usage=dict(input_tokens=11,output_tokens=6,total_tokens=17),output=[dict(type='message',content=[part])])
+    assert client.post(path,content=pdf,headers=ai).status_code==422
+    assert not any(args.get('operation')=='apply' for _,args in calls)
+    part['text']='{"grades":["B","B-"]}'
+    response=client.post(path,content=pdf,headers=ai).json()
+    assert response['passed']==['MATH 156'] and response['ineligible']==['MATH 157']
+    assert response['diagnostic']['total_tokens']==17 and not response['published']
+    assert model.call_args.kwargs['json']['input']=='[["MATH 156", "B"], ["MATH 157", "B-"]]'
+    assert calls[-1][1]['method']=='assisted'

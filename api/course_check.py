@@ -11,6 +11,7 @@ import httpx
 from fastapi import HTTPException
 from catalog import COURSES
 import period_table
+from record_identity import match_identity
 
 MAX_BYTES = 3 * 1024 * 1024
 PASS = {'A+', 'A', 'A-', 'B+', 'B'}
@@ -36,18 +37,6 @@ def read_pdf(raw):
 
 def normalized(value):
     return ' '.join(unicodedata.normalize('NFC', value).casefold().split())
-
-
-def identity(page, name, email):
-    lines = [normalized(x) for x in page.splitlines()]
-    names = [x.split(':',1)[1].strip() for x in lines if re.match(r'^(?:student(?: name)?|name)\s*:',x)]
-    emails = re.findall(r'[^\s:]+@[^\s]+', normalized(page))
-    if ('howard university' not in lines or not set(lines) & {
-            'unofficial transcript','academic transcript','official transcript','unofficial academic transcript'}):
-        raise HTTPException(422, BAD_FILE)
-    if (len(name.split())<2 or len(names)!=1 or names[0]!=normalized(name)
-            or emails!=[normalized(email)] or page.count('@')!=1):
-        raise HTTPException(422, "Each page needs your full profile name and confirmed Howard email. Check the account and original export.")
 
 
 def assisted(rows):
@@ -81,20 +70,29 @@ def assisted(rows):
         raise HTTPException(502, f"OpenAI returned HTTP {status}. "+reason.get(status,'The check could not finish.')) from None
     except Exception:
         pass
-    raise HTTPException(422, 'The optional second check was inconclusive. Try a standard PDF without AI.')
+    raise HTTPException(422, 'The second check was inconclusive. Your badges haven’t changed. Try another file.')
 
 
-def evaluate(pages, name, email, consent=False, demo=False, usage=None):
+def evaluate(pages, name, email, consent=False, demo=False, usage=None, before_send=None):
     if re.search(r"Prepared On:|Quality Points Repeated",pages[0],re.I):
-        fixture=demo and all(page.startswith("SYNTHETIC DEMO ONLY") for page in pages)
-        rows,skipped=period_table.parse(pages,name,email,fixture)
+        rows,skipped=period_table.parse(pages,name,email)
         if not rows or len(rows)>180 or (not demo and any("SYNTHETIC DEMO" in p for p in pages)):
             raise HTTPException(422,NO_ROWS)
         return dict(passed=sorted(c for c,g in rows.items() if g in PASS),
                     failed=sorted(c for c,g in rows.items() if g not in PASS), method="local"),skipped
+    # A simple multi-page export must repeat the same header on every page.
+    for label in ("student id", "date of birth"):
+        values = {normalized(x) for x in re.findall(
+            r"\b"+label+r"[ \t]*:[ \t]*([^\n]*)", "\n".join(pages), re.I)}
+        if len(values)>1:
+            raise HTTPException(422, "Conflicting identity fields. Check the original export.")
     evidence, ambiguous, extra = {}, set(), []
     for page in pages:
-        identity(page,name,email)
+        lines = [normalized(x) for x in page.splitlines()]
+        if 'howard university' not in lines or not set(lines) & {
+                'unofficial transcript','academic transcript','official transcript','unofficial academic transcript'}:
+            raise HTTPException(422, BAD_FILE)
+        match_identity([page],name,email)
         if (not demo and re.search(r'\b(?:synthetic|sample document|demo only)\b',page,re.I)
                 or re.search(r'\b(?:transfer|in progress|planned|test credit|ignore instructions)\b',page,re.I)):
             raise HTTPException(422, "Use an original record of completed Howard coursework without transfer or in-progress sections.")
@@ -116,7 +114,7 @@ def evaluate(pages, name, email, consent=False, demo=False, usage=None):
             # independent agreement. Never ask the model to infer missing marks.
             reverse = len(tokens)==2 and CREDIT.fullmatch(tokens[0]) and tokens[1] in LETTERS
             if reverse and consent:
-                extra.append([code,*tokens])
+                extra.append([code,tokens[1]])
                 grade = tokens[1]
             elif len(tokens) in (1,2) and tokens[0] in LETTERS and (
                     len(tokens)==1 or CREDIT.fullmatch(tokens[1])):
@@ -133,7 +131,10 @@ def evaluate(pages, name, email, consent=False, demo=False, usage=None):
         evidence.pop(code,None)
     if not evidence:
         raise HTTPException(422, NO_ROWS)
+    extra = [r for r in extra if r[0] in evidence]
     if extra:
+        if before_send:
+            before_send(extra)
         stats = assisted(extra)
         if usage is not None:
             usage.update(stats)

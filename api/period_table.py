@@ -5,14 +5,12 @@ import unicodedata
 
 from fastapi import HTTPException
 from catalog import COURSES
+from record_identity import match_identity
 
 HEADER = re.compile(r'Course Course Title Credits Grade Quality Points Repeated', re.I)
 PAGE = re.compile(r'Page\s*:?[ ]*(\d+)\s*(?:/|of)\s*(\d+)',re.I)
 COURSE = re.compile(r'^([A-Z]{3,5})[ -]?(\d{3})\s+(.+)$',re.ASCII)
 ROW = re.compile(r'(.+?) ([1-9](?:\.0{1,3})?) ([A-DF][+-]?) (\d{1,2}(?:\.\d{1,3})?)(?: No)?')
-OWNER_ERROR = "This layout needs a matching full name and an independent account match. A name or student ID alone cannot verify ownership."
-
-
 def folded(text):
     return ' '.join(unicodedata.normalize('NFC',text).casefold().split())
 
@@ -31,19 +29,8 @@ def consistent(hours, grade, points):
                for step in ('0.3','0.33','0.333333'))
 
 
-def check_header(pages, name, email, fixture):
-    first = pages[0]
-    names = re.findall(r'Student Name:\s*([^\n]+)', '\n'.join(pages),re.I)
-    ids = re.findall(r'Student ID:\s*([0-9]{6,12})\b', '\n'.join(pages),re.I)
-    if (not re.search('Prepared On:',first,re.I) or not re.search('Date of Birth:',first,re.I)
-            or not ids or len(set(ids))!=1 or not names or len(name.split())<2
-            or any(folded(n)!=folded(name) for n in names)):
-        raise HTTPException(422, OWNER_ERROR)
-    # The reviewed sample format has no email. Only byte-allowlisted staging
-    # fixtures can exercise this path without a second identifier.
-    emails = re.findall(r'[^\s:]+@[^\s]+','\n'.join(pages))
-    if not fixture and (not emails or any(folded(x)!=folded(email) for x in emails)):
-        raise HTTPException(422, OWNER_ERROR)
+def check_header(pages, name, email):
+    match_identity(pages,name,email,paginated=True)
     for i,page in enumerate(pages,1):
         if PAGE.findall(page)!=[(str(i),str(len(pages)))]:
             raise HTTPException(422, "Use a complete record with all numbered pages in order.")
@@ -51,8 +38,8 @@ def check_header(pages, name, email, fixture):
         raise HTTPException(422, "The last page must include the end of the transcript.")
 
 
-def parse(pages,name,email,fixture):
-    check_header(pages,name,email,fixture)
+def parse(pages,name,email):
+    check_header(pages,name,email)
     rows, skipped = {},set()
     table = False
     transfer = False

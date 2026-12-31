@@ -11,9 +11,9 @@ def diagnostic():
     # Responses contract, including preservation of the minus sign.
     usage = {}
     result, skipped = evaluate([
-        "Howard University\nUnofficial Transcript\nName: Test Example\nEmail: test@example.invalid\n"
+        "Howard University\nUnofficial Transcript\nName: Test Example\nEmail: review@bison.howard.edu\n"
         "MATH 156 Calculus I 3.00 B\nMATH 157 Calculus II 3.00 B-"
-    ], "Test Example", "test@example.invalid", consent=True, demo=True, usage=usage)
+    ], "Test Example", "review@bison.howard.edu", consent=True, demo=True, usage=usage)
     if skipped or result != dict(passed=['MATH 156'],failed=['MATH 157'],method='assisted') or not usage:
         raise HTTPException(502, "The fixed sample did not pass validation.")
     return dict(validated=True, **usage)

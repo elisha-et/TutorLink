@@ -1,3 +1,4 @@
+import {BadgeLegend} from "../components/CourseBadge";
 import {Rating,TutorRating} from "../components/Rating";
 import {dayName,clock,dateKey,addDay,steps,sessionTime} from "../dates";
 import {useEffect, useState} from "react";
@@ -107,6 +108,7 @@ function Discovery() {
             <a className="link" href="https://ous.howard.edu/academic-resources/ace-learning-support-services" target="_blank" rel="noreferrer">ACE tutoring <ArrowUpRight/></a></div>
         </div>}
       </div>
+      {(only || visible.some(t=>t.courses?.some(c=>c.verified)))&&<BadgeLegend/>}
       {state==="ready"&&sortable&&<label className="rating-sort">Sort by
         <select value={order} onChange={e=>setOrder(e.target.value)}>
           <option value="default">Default order</option>

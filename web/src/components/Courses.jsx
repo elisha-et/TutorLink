@@ -1,3 +1,4 @@
+import {CourseBadge,BadgeLegend} from "./CourseBadge";
 import {Rating} from "./Rating";
 import {useCallback, useId, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {defaultRangeExtractor, useVirtualizer} from "@tanstack/react-virtual";
@@ -155,9 +156,7 @@ export function CourseList({tutor,showRatings=false}) {
   return <><ul className="course-list">{tutor.courses.map(c =>
     <li key={c.code}><strong>{c.code}</strong> {c.title}
       {showRatings&&<Rating stats={c.rating}/>}
-      {c.verified && <span className="course-verified">
-        {import.meta.env.VITE_REVIEW_MODE === "true" ? "Demo · transcript checked" : "Transcript checked"}
-      </span>}
+      {c.verified && <CourseBadge/>}
     </li>)}</ul>
-    {tutor.courses.some(c=>c.verified)&&<small>A checked course matched a B or higher on a self-uploaded record. Howard University hasn’t authenticated the file or endorsed the tutor.</small>}</>;
+    {showRatings&&tutor.courses.some(c=>c.verified)&&<BadgeLegend/>}</>;
 }

@@ -28,7 +28,7 @@ def install(app, auth, database, has_role):
     def options():
         demo = app.state.synthetic_evidence
         enabled = demo or os.getenv('ENABLE_COURSE_EVIDENCE')=='true'
-        ai = bool(enabled and not demo and os.getenv('ENABLE_LUNA_CHECK')=='true'
+        ai = bool(enabled and (demo or os.getenv('ENABLE_LUNA_CHECK')=='true')
                   and os.getenv('OPENAI_API_KEY'))
         return dict(enabled=enabled, ai=ai, samples=list(SAMPLES) if demo else [])
 
@@ -95,13 +95,35 @@ def install(app, auth, database, has_role):
             raise HTTPException(422,'Incomplete PDF.')
         if not worker.acquire(blocking=False):
             raise HTTPException(429,'Another check is running. Try again shortly.')
+        usage = {}
         try:
             def process():
                 demo = bool(settings['samples'])
                 name,email = context['name'],context['email']
-                if demo and not any(raw==sample(k,name,email) for k in SAMPLES):
-                    raise HTTPException(422,'Only the supplied synthetic PDFs are allowed here.')
-                return course_check.evaluate(course_check.read_pdf(raw),name,email,consent=='luna',demo)
+                if demo:
+                    kind=next((k for k in SAMPLES if raw==sample(k,name,email)),None)
+                    if not kind:
+                        raise HTTPException(422,'Only original synthetic samples are allowed.')
+                    if (consent=='luna') != (kind=='luna'):
+                        raise HTTPException(400,'Use the Luna sample with AI consent or a local sample without AI.')
+
+                def reserve(rows):
+                    if rows != [['MATH 156','B'],['MATH 157','B-']]:
+                        raise HTTPException(422,'Unsupported sample. Nothing was sent.')
+                    try:
+                        allowed=database().rpc('review_upload_reserve',{'actor':user['sub']}).execute().data
+                    except Exception:
+                        raise HTTPException(503,'Sample checks are temporarily unavailable.') from None
+                    if allowed is not True:
+                        raise HTTPException(429,'Use Avery and allow one minute between attempts. Three sample calls total.')
+
+                pages = course_check.read_pdf(raw)
+                raw.clear()
+                checked = course_check.evaluate(pages,name,email,consent=='luna',demo,usage,
+                                                 before_send=reserve if demo else None)
+                if demo and consent=='luna' and not usage:
+                    raise HTTPException(422,'Luna could not check this sample.')
+                return checked
             result, skipped = await run_in_threadpool(process)
         except HTTPException:
             raise
@@ -112,6 +134,8 @@ def install(app, auth, database, has_role):
             worker.release()
         state = await run_in_threadpool(action,user,'apply',expected=context['revision'],
                                          binding=context['binding'],**result)
+        if settings['samples'] and usage:
+            state['diagnostic']=usage
         return dict(**state,passed=result['passed'],ineligible=result['failed'],skipped=skipped)
 
     # No retained document or legacy evidence read path, even when enabled.

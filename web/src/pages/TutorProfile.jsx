@@ -211,6 +211,8 @@ export default function TutorProfile() {
 
           <label className="label">
             <span>Full Name</span>
+            {user.name && name.trim()!==user.name && (user.roles?.includes("tutor") || user.role==="tutor") &&
+              <small role="status">Saving a name change clears course badges. Check your transcript again to republish them.</small>}
             <input
               className="input"
               value={name}

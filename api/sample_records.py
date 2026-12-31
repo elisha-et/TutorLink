@@ -1,7 +1,7 @@
 """Generate deterministic fictional downloads only for the isolated review."""
 from catalog import COURSES
 
-SAMPLES = ('periods', 'mixed', 'replacement', 'mismatch', 'unreadable', 'uncertain')
+SAMPLES = ('luna','periods', 'mixed', 'replacement', 'mismatch', 'unreadable', 'uncertain')
 
 
 def sample(kind, name, email):
@@ -21,6 +21,11 @@ def sample(kind, name, email):
         entries = [('MATH 156','C'),('MATH 157','B+'),('CHEM 004','B')]
     for code, grade in entries:
         lines.append(f"{code:13}{COURSES[code]['title']:46}{grade:8}3.00")
+    if kind == 'luna':
+        lines = [lines[0],lines[1],lines[2],lines[3],'Fall 2025',
+                 'Course       Title                               Credits   Grade',
+                 'MATH 156     Calculus I                          3.00      B',
+                 'MATH 157     Calculus II                         3.00      B-']
     if kind == 'uncertain':
         lines = lines[:7] + ['MATH 156  Calculus II  A  3.00', 'ABCD 999  Imaginary Course  B  3.00']
     if kind == 'unreadable':
