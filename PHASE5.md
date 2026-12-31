@@ -30,7 +30,7 @@ Standard grade-first rows run locally. Optional credit-first rows require explic
 
 ## Meeting links
 
-Tutors provide a Google Meet or Zoom HTTPS meeting URL. It is stored in the existing scheduling_link field. There is no new database column. Existing supported links keep working. Older unsupported booking URLs stay saved until the tutor changes them and are hidden from meeting actions. Both participants access the link through View contact after acceptance. Booking times and calendar files remain independent of the URL. No meeting is generated automatically.
+Tutors can optionally paste a Google Meet or Zoom HTTPS meeting URL. It is stored in the existing scheduling_link field. There is no new database column. Existing supported links keep working. Older unsupported booking URLs stay saved until the tutor changes them and are hidden from meeting actions. Both participants access the link through View contact after acceptance. Booking times and calendar files remain independent of the URL. No meeting is generated automatically.
 
 ## Release only after separate approval
 
@@ -38,7 +38,3 @@ Tutors provide a Google Meet or Zoom HTTPS meeting URL. It is stored in the exis
 2. Apply 20270101000000_course_evidence.sql then 20270101000001_invalidate_changed_name.sql once each. The second migration invalidates badges on profile renames. The first adds the restricted table and API function and changes the catalog projection. Confirm RLS, no browser access and service-role RPC only. Never copy staging grants, accounts, review entrypoint or variables.
 3. Deploy main API then frontend with ENABLE_COURSE_EVIDENCE and ENABLE_LUNA_CHECK absent. Transcript checks are disabled by default. Confirm signed-out denial and catalog health. Any real enablement requires the above privacy and format checks, explicit approval, and a separate provider review for AI.
 4. Roll back by disabling checks, retaining the restricted schema and fixing forward. The earlier API can still read the catalog view. Keep all legacy processing switches off. If badge integrity is in doubt, suppress verified_codes in the projection until resolved. Never restore broad access or replay historical records.
-
-### Meeting link requirement
-
-A valid Meet or Zoom HTTPS join URL is required for a listing to appear and for all new requests. Profile creation and unrelated edits can still be saved without one. Existing courses and bookings are preserved. Add a link to restore visibility. The server checks readiness by filtering on the private column and returning only matching IDs. It checks again on confirmation or acceptance of a pending time proposal for requests created from December 31, 2026 at 08:00 UTC. Earlier pending requests, including those during the rollout window, keep the previous acceptance path. Already confirmed sessions can still be rescheduled, and older untimed requests retain their own workflow. Tutors supply the URL. The service validates its format and cannot guarantee that a meeting exists.
