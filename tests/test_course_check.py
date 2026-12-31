@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 import main
 import course_check as cc
-from sample_records import sample
+from sample_records import sample, text_pdf
 from test_api import db, client
 
 name = 'Avery Sample'
@@ -33,14 +33,40 @@ def test_bad_pdf(value):
         cc.read_pdf(value)
 
 
-def test_hidden_pdf():
-    import pymupdf
-    with pymupdf.open() as doc:
-        p=doc.new_page()
-        p.insert_text((35,45),'VISIBLE')
-        p.insert_text((35,80),'Hidden',render_mode=3)
-        with pytest.raises(HTTPException):
-            cc.read_pdf(doc.tobytes())
+def formatted_pdf(extra):
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+    base=text_pdf([[(35,45,'VISIBLE')]])
+    writer=PdfWriter(clone_from=BytesIO(base))
+    page=writer.pages[0]
+    stream=DecodedStreamObject()
+    stream.set_data(page.get_contents().get_data()+b'\n'+extra)
+    page[NameObject('/Contents')]=writer._add_object(stream)
+    out=BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize('extra',[
+    b'BT /F1 9 Tf 3 Tr 35 700 Td (Hidden) Tj ET',
+    b'BT /F1 9 Tf 1 g 35 700 Td (White) Tj ET',
+    b'BT /F1 9 Tf 35 797 Td (Overlap) Tj ET',
+    b'BT /F1 9 Tf 590 300 Td (Off Page) Tj ET',
+    b'BT /F1 5 Tf 35 300 Td (Small) Tj ET',
+    b'0 0 40 20 re W n', b'0 0 40 20 re f', b'20 797 m 500 797 l S',
+])
+def test_hidden_pdf(extra):
+    with pytest.raises(HTTPException):
+        cc.read_pdf(formatted_pdf(extra))
+
+
+def test_table_geometry_and_pagination():
+    assert cc.read_pdf(formatted_pdf(b'0.5 w 20 740 m 500 740 l S BT /F1 10 Tf 35 700 Td [(Two) -600 (words)] TJ ET'))==['VISIBLE\nTwo words']
+    with pytest.raises(HTTPException):
+        cc.read_pdf(text_pdf([[(30,30,'Text')]]*13))
+    with pytest.raises(HTTPException):
+        cc.read_pdf(text_pdf([[(30,30,'Text')]])+b'\n%%EOF')
 
 
 def test_conflicts_and_identity():
@@ -296,17 +322,12 @@ def test_slow_upload(monkeypatch):
 
 def test_local_only_period_variant(db,monkeypatch):
     # Construct a second fictional layout in memory. No PDF from a user is involved.
-    import pymupdf
     lines=['Fictional validation fixture', 'Prepared On: May 20, 2026', 'Student Name: Avery Sample',
            'Student ID: 000000000', 'Date of Birth: Fictional', 'Academic Period Spring 2026',
            'Course Course Title', 'Credits Grade Quality Points Repeated',
            'MATH-156 Calculus I 3.000 B 9.000 No', 'MATH 157 Calculus II 3 B- 8.01',
            'CHEM 003 Gen Chemistry I 3 In Progress 0.00', 'End of Transcript', 'Page 1 of 1']
-    with pymupdf.open() as doc:
-        page=doc.new_page()
-        for i,line in enumerate(lines):
-            page.insert_text((40,50+24*i),line,fontsize=9)
-        data=doc.tobytes()
+    data=text_pdf([[(40,50+24*i,line) for i,line in enumerate(lines)]],face='Helvetica',size=9)
     monkeypatch.setattr(main.app.state,'synthetic_evidence',False,raising=False)
     monkeypatch.delenv('ENABLE_COURSE_EVIDENCE',raising=False)
     monkeypatch.delenv('ENABLE_LUNA_CHECK',raising=False)

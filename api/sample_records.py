@@ -4,8 +4,32 @@ from catalog import COURSES
 SAMPLES = ('luna','periods', 'mixed', 'replacement', 'mismatch', 'unreadable', 'uncertain')
 
 
+
+def text_pdf(sheets, *, face="Courier", size=10):
+    """Deterministic review fixtures. Hex strings keep labels out of PDF syntax."""
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject as N
+
+    writer = PdfWriter()
+    font = DictionaryObject({N("/Type"):N("/Font"), N("/Subtype"):N("/Type1"),
+                             N("/BaseFont"):N("/"+face), N("/Encoding"):N("/WinAnsiEncoding")})
+    for sheet in sheets:
+        page = writer.add_blank_page(width=595,height=842)
+        page[N("/Resources")] = DictionaryObject({N("/Font"):DictionaryObject({N("/F1"):font})})
+        stream = DecodedStreamObject()
+        commands = []
+        for x,y,text in sheet:
+            data = text.encode("cp1252").hex()
+            commands.append(f"BT /F1 {size} Tf 1 0 0 1 {x} {842-y} Tm <{data}> Tj ET")
+        stream.set_data("\n".join(commands).encode("ascii"))
+        page[N("/Contents")] = writer._add_object(stream.flate_encode())
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 def sample(kind, name, email):
-    import pymupdf
     if kind not in SAMPLES or 'review' not in email or not email.endswith('@bison.howard.edu'):
         raise ValueError()
     if kind == 'periods':
@@ -30,16 +54,11 @@ def sample(kind, name, email):
         lines = lines[:7] + ['MATH 156  Calculus II  A  3.00', 'ABCD 999  Imaginary Course  B  3.00']
     if kind == 'unreadable':
         lines = [lines[0], 'Simulated scan without readable text']
-    with pymupdf.open() as doc:
-        page = doc.new_page()
-        for i,line in enumerate(lines):
-            page.insert_text((42,64+i*25),line,fontsize=10,fontname='cour')
-        return doc.tobytes(no_new_id=True)
+    return text_pdf([[(42,64+i*25,line) for i,line in enumerate(lines)]])
 
 
 def periods(name):
     """Fictional two-page table. No actual account email, ID or birth date."""
-    import pymupdf
     heading=('Course','Course Title','Credits','Grade','Quality Points','Repeated')
     sheets=[
         ['Prepared On: June 1, 2026                 Student Name: '+name,
@@ -56,13 +75,13 @@ def periods(name):
          'Fall 2026', heading,
          ('CSCI 135','Computer Science I','3','In Progress','0.00',''),
          'Total Transfer Credits 0', 'End of Transcript']]
-    with pymupdf.open() as doc:
-        for i,lines in enumerate(sheets,1):
-            page=doc.new_page()
-            page.insert_text((32,34),'SYNTHETIC DEMO ONLY   /   NO ACADEMIC VALUE',fontsize=10)
-            for j,line in enumerate(lines):
-                for x,text in zip([32,104,293,340,410,499],line if isinstance(line,tuple) else [line]):
-                    if text:
-                        page.insert_text((x,75+25*j),text,fontsize=9)
-            page.insert_text((470,800),f'Page {i} / {len(sheets)}',fontsize=9)
-        return doc.tobytes(no_new_id=True)
+    result=[]
+    for i,lines in enumerate(sheets,1):
+        page=[(32,34,'SYNTHETIC DEMO ONLY   /   NO ACADEMIC VALUE')]
+        for j,line in enumerate(lines):
+            for x,text in zip([32,104,293,340,410,499],line if isinstance(line,tuple) else [line]):
+                if text:
+                    page.append((x,75+25*j,text))
+        page.append((470,800,f'Page {i} / {len(sheets)}'))
+        result.append(page)
+    return text_pdf(result,face="Helvetica",size=9)
