@@ -3,7 +3,7 @@ import {api} from "../api";
 import {FileCheck2, Download} from "lucide-react";
 
 const path="/me/course-evidence";
-const labels={luna:"Luna · B and B−",periods:"Academic periods",mixed:"Mixed grades",replacement:"Updated grades",mismatch:"Different owner",unreadable:"Unreadable",uncertain:"Unmatched courses"};
+const labels={luna:"Luna · B and B−",periods:"Academic periods",decorated:"Formatted academic periods",mixed:"Mixed grades",replacement:"Updated grades",mismatch:"Different owner",unreadable:"Unreadable",uncertain:"Unmatched courses"};
 const preview=import.meta.env.VITE_REVIEW_MODE==="true";
 const sampleFile=async kind=>(await api.get(path+"/sample/"+kind,{responseType:"blob"})).data;
 const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer()))).join(",");

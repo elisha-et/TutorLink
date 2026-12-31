@@ -32,6 +32,8 @@ def read_pdf(raw):
                 [sys.executable, '-I', '-B', str(Path(__file__).with_name('pdf_reader.py').resolve())],
                 env={'LANG':'C.UTF-8'}, cwd='/', input=raw, timeout=7,
                 stdout=out, stderr=subprocess.DEVNULL)
+            if result.returncode == 65:
+                raise HTTPException(422,"We couldn't confirm that the PDF text is fully visible. Try a fresh original download with selectable text. Your badges haven’t changed.")
             if result.returncode == 78:
                 raise HTTPException(503,"Secure document processing is unavailable. Try again later.")
             result.check_returncode()

@@ -351,3 +351,29 @@ def test_local_only_period_variant(db,monkeypatch):
     assert db.rpc.call_args.args[1]['method']=='local'
     model.assert_not_called()
     db.storage.from_.assert_not_called()
+
+
+def test_graphics_and_footer_counter(monkeypatch):
+    model=Mock()
+    monkeypatch.setattr(cc.httpx,'post',model)
+    raw=sample('decorated',name,email)
+    assert raw==sample('decorated',name,email)
+    pages=cc.read_pdf(raw)
+    assert len(pages)==2 and 'Fictional companion' not in ''.join(pages)
+    assert all(f'Page {i} / 2' in page for i,page in enumerate(pages,1))
+    assert cc.evaluate(pages,name,email,demo=True)[0]==check('periods')
+    for wrong in ('Other Sample','A Sample'):
+        with pytest.raises(HTTPException):
+            cc.evaluate(pages,wrong,email,demo=True)
+    with pytest.raises(HTTPException):
+        cc.evaluate(pages,name,email)
+    model.assert_not_called()
+
+
+@pytest.mark.parametrize('variant',['invisible','badclip','covered','overlay','widget','action'])
+def test_unsafe_decoration(variant):
+    from sample_records import decorated
+    with pytest.raises(HTTPException) as error:
+        cc.read_pdf(decorated(name,variant=variant))
+    assert error.value.status_code==422
+    assert 'fully visible' in error.value.detail and name not in error.value.detail

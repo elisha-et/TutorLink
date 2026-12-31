@@ -1,7 +1,7 @@
 """Generate deterministic fictional downloads only for the isolated review."""
 from catalog import COURSES
 
-SAMPLES = ('luna','periods', 'mixed', 'replacement', 'mismatch', 'unreadable', 'uncertain')
+SAMPLES = ('luna','periods','decorated', 'mixed', 'replacement', 'mismatch', 'unreadable', 'uncertain')
 
 
 
@@ -32,6 +32,8 @@ def text_pdf(sheets, *, face="Courier", size=10):
 def sample(kind, name, email):
     if kind not in SAMPLES or 'review' not in email or not email.endswith('@bison.howard.edu'):
         raise ValueError()
+    if kind == 'decorated':
+        return decorated(name)
     if kind == 'periods':
         return periods(name)
     if kind == 'mismatch':
@@ -85,3 +87,73 @@ def periods(name):
         page.append((470,800,f'Page {i} / {len(sheets)}'))
         result.append(page)
     return text_pdf(result,face="Helvetica",size=9)
+
+
+def decorated(name, *, variant=""):
+    """Fictional table with a background, footer counter and empty signature widget."""
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from pypdf.generic import (
+        ArrayObject, DecodedStreamObject, DictionaryObject, FloatObject,
+        NameObject as N, NumberObject as Num
+    )
+
+    writer=PdfWriter(clone_from=BytesIO(periods(name)))
+    def array(*numbers):
+        return ArrayObject(FloatObject(v) for v in numbers)
+
+    def stream(data, **attrs):
+        item=DecodedStreamObject()
+        item.set_data(data)
+        for key,value in attrs.items():
+            item[N('/'+key)]=value
+        return writer._add_object(item)
+
+    def stamp(data,w,h,res):
+        return stream(data,Type=N('/XObject'),Subtype=N('/Form'),
+                      BBox=array(0,0,w,h),Resources=res)
+
+    font=writer.pages[0]['/Resources']['/Font']
+    counter=stamp(b'q BT /F1 9 Tf 1 0 0 1 1 1 cm 1 0 0 1 0 0 Tm (2) Tj ET Q',
+                  20,12,DictionaryObject({N('/Font'):font}))
+    pixel=dict(Type=N('/XObject'),Subtype=N('/Image'),Width=Num(1),Height=Num(1),
+               BitsPerComponent=Num(8),ColorSpace=N('/DeviceGray'))
+    mask=stream(b'\xff',**pixel)
+    tile=stream(b'\x20',SMask=mask,**pixel)
+    mark=stamp(b'q 8 0 0 8 1 1 cm /Dot Do Q',12,12,DictionaryObject({
+        N('/XObject'):DictionaryObject({N('/Dot'):tile})}))
+    for i,page in enumerate(writer.pages,1):
+        page[N('/Group')]=DictionaryObject({N('/Type'):N('/Group'),N('/S'):N('/Transparency'),N('/CS'):N('/DeviceRGB')})
+        res=page['/Resources']
+        res[N('/XObject')]=DictionaryObject({N('/Mark'):mark,N('/Count'):counter})
+        alpha=0 if variant=="invisible" else 1
+        res[N('/ExtGState')]=DictionaryObject({N('/Normal'):DictionaryObject({
+            N('/Type'):N('/ExtGState'),N('/ca'):Num(alpha),N('/CA'):Num(1)})})
+        body=page.get_contents().get_data()
+        label=f'Page {i} / 2'.encode().hex().encode()
+        body=body.replace(label,f'Page {i} /'.encode().hex().encode())
+        if variant=='badclip':
+            frame=b'0 20 100 800 re W n '
+        else:
+            frame=b'0 10 595 820 re W n '
+        mark_cmd=(b'q 1 0 0 1 33 616 cm /Mark Do Q ' if variant=='covered'
+                  else b'q 1 0 0 1 10 805 cm /Mark Do Q ')
+        tail=b' q 1 0 0 1 512 41 cm /Count Do Q Q'
+        if variant=="overlay":
+            tail+=b' /Mark Do'
+        page[N('/Contents')]=stream(b'q /Normal gs '+mark_cmd+frame+
+            b'22 786 m 555 786 l 0.5 w 0 0 0 RG S '+body+tail)
+    page=writer.pages[0]
+    widget=writer._add_object(DictionaryObject({
+        N('/Type'):N('/Annot'),N('/Subtype'):N('/Widget'),N('/FT'):N('/Sig'),
+        N('/Rect'):array(0,0,20 if variant=="widget" else 0,0)}))
+    page[N('/Annots')]=ArrayObject([widget])
+    root=writer.root_object
+    root[N('/AcroForm')]=DictionaryObject({N('/Fields'):ArrayObject([widget])})
+    root[N('/OpenAction')]=DictionaryObject({
+        N('/S'):N('/Launch' if variant=='action' else '/GoTo'),
+        N('/D'):ArrayObject([page.indirect_reference,N('/Fit')])})
+    writer.add_attachment("fixture.txt",b"Fictional companion. Never use as evidence.")
+    out=BytesIO()
+    writer.write(out)
+    return out.getvalue()
