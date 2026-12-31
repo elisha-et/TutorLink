@@ -1,3 +1,4 @@
+import {BadgeLegend} from "../components/CourseBadge";
 import {Rating,TutorRating} from "../components/Rating";
 import {dayName,clock,dateKey,addDay,steps,sessionTime} from "../dates";
 import {useEffect, useState} from "react";
@@ -72,7 +73,7 @@ function Discovery() {
       <form className="filters calendar-search" onSubmit={e=>{e.preventDefault();submit(course);}}>
         <div className="entry"><Search/><CourseBox value={course} onChange={setCourse} onPick={code=>submit(code)}/>
           {course&&<button type="button" aria-label="Clear course" onClick={()=>submit("")}><X/></button>}</div>
-        <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Verified only</label>
+        <label><input type="checkbox" checked={verified} onChange={e=>setVerified(e.target.checked)}/> Transcript checked only</label>
         <button className="btn btn-primary">Find tutors</button>
         <details className="availability-filter" open={!!when}>
           <summary>Filter by availability <span>{when?dayName(when,{month:"short",day:"numeric"})+(at!==""?" · "+clock(+at)+" ET":"")+" · "+minutes+" min":"Optional"}</span></summary>
@@ -107,6 +108,7 @@ function Discovery() {
             <a className="link" href="https://ous.howard.edu/academic-resources/ace-learning-support-services" target="_blank" rel="noreferrer">ACE tutoring <ArrowUpRight/></a></div>
         </div>}
       </div>
+      {(only || visible.some(t=>t.courses?.some(c=>c.verified)))&&<BadgeLegend/>}
       {state==="ready"&&sortable&&<label className="rating-sort">Sort by
         <select value={order} onChange={e=>setOrder(e.target.value)}>
           <option value="default">Default order</option>

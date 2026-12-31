@@ -1,3 +1,5 @@
+import {meetingUrl} from "../meeting";
+import CourseEvidence from "../components/CourseEvidence";
 import {useNavigate} from "react-router-dom";
 import Photo from "../components/Photo";
 import { useState, useEffect } from "react";
@@ -19,7 +21,10 @@ export default function TutorProfile() {
   const [codes, setCodes] = useState(null);
   const [legacy, setLegacy] = useState([]);
   const [draft, setDraft] = useState("");
-  const [schedulingLink, setSchedulingLink] = useState("");
+  const [savedCourses,setSavedCourses] = useState([]);
+  const [originalLink,setOriginalLink]=useState("");
+  const [meetingLink, setMeetingLink] = useState("");
+  const [saved,resetEvidence] = useState(0);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(true);
@@ -65,8 +70,10 @@ export default function TutorProfile() {
         if (tutorProfile) {
           setBio(tutorProfile.bio || "");
           setCodes(tutorProfile.course_codes);
+          setSavedCourses(tutorProfile.course_codes||[]);
           setLegacy(tutorProfile.subjects || []);
-          setSchedulingLink(tutorProfile.scheduling_link || "");
+          setOriginalLink(tutorProfile.scheduling_link || "");
+          setMeetingLink(tutorProfile.scheduling_link || "");
         }
 
       } catch {
@@ -79,6 +86,11 @@ export default function TutorProfile() {
     loadProfile();
   }, [user]);
 
+  const link=meetingLink.trim();
+  const missing=!meetingUrl(link);
+  const changedLink=link!==originalLink;
+  const addingCourse=(codes||[]).some(code=>!savedCourses.includes(code));
+  const blocked=missing && (changedLink || addingCourse);
   async function onSubmit(e) {
     e.preventDefault();
     setMsg("");
@@ -93,6 +105,10 @@ export default function TutorProfile() {
       return;
     }
 
+    if(blocked){
+      document.getElementById("meeting-link")?.focus();
+      return;
+    }
     setSaving(true);
     try {
       // Update base profile
@@ -115,12 +131,15 @@ export default function TutorProfile() {
           id: user.id,
           bio: bio.trim(),
           course_codes: codes,
-          scheduling_link: schedulingLink.trim() || null,
+          ...(changedLink ? {scheduling_link: link} : {}),
         });
 
       if (tutorError) throw tutorError;
 
-      setMsg("Profile saved successfully!");
+      setSavedCourses(codes||[]);
+      setOriginalLink(link);
+      resetEvidence(n=>n+1);
+      setMsg(missing ? "Changes saved. Add a meeting link to complete setup." : "Profile saved successfully!");
       await refreshProfile();
     } catch (e) {
       setErr(e?.message || "Failed to save profile");
@@ -199,6 +218,8 @@ export default function TutorProfile() {
 
           <label className="label">
             <span>Full Name</span>
+            {user.name && name.trim()!==user.name && (user.roles?.includes("tutor") || user.role==="tutor") &&
+              <small role="status">Saving a name change clears course badges. Check your transcript again to republish them.</small>}
             <input
               className="input"
               value={name}
@@ -220,16 +241,21 @@ export default function TutorProfile() {
           </label>
 
           <label className="label">
-            <span>Scheduling Link</span>
+            <span>Meeting link (required)</span>
             <input
               className="input"
-              placeholder="https://calendly.com/yourname"
-              value={schedulingLink}
-              onChange={(e) => setSchedulingLink(e.target.value)}
+              placeholder="https://meet.google.com/abc-defg-hij"
+              id="meeting-link" inputMode="url" autoComplete="off" aria-label="Meeting link"
+              aria-required="true" aria-invalid={missing} aria-describedby="meeting-help"
+              value={meetingLink}
+              onChange={(e) => setMeetingLink(e.target.value)}
               disabled={saving}
             />
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Calendly, Cal.com, or any booking link
+            <span id="meeting-help" className="meeting-note" aria-live="polite">
+              {missing&&<strong>{link?"Enter a valid HTTPS Google Meet or Zoom meeting link.":"Add a meeting link to appear in search and take new bookings."} </strong>}
+              {missing && !changedLink && !addingCourse && "You can save other edits while your listing is hidden. "}
+              {addingCourse && missing && "A link is required to add courses. "}
+              Use a recurring Google Meet or Zoom link. Students see it only after acceptance. Admit guests individually.
             </span>
           </label>
 
@@ -283,7 +309,7 @@ export default function TutorProfile() {
         </form>
       </div>
 
-      <p role="note">Transcript uploads and analysis are paused. Verification applies to individual courses only.</p>
+      <CourseEvidence key={user.id+":"+saved} courses={courses}/>
 
       {/* Role Management Section */}
       {!hasStudentRole && (

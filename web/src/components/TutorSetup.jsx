@@ -1,3 +1,4 @@
+import {meetingUrl} from "../meeting";
 import {useEffect,useState} from "react";
 import {Link} from "react-router-dom";
 import {Circle, CircleCheck, Pencil} from "lucide-react";
@@ -55,7 +56,7 @@ export default function TutorSetup({user}){
   const [photo,setPhoto]=useState("loading");
   useEffect(()=>{
     let active=true;
-    supabase.from("tutor_profiles").select("bio,course_codes,subjects")
+    supabase.from("tutor_profiles").select("bio,course_codes,subjects,scheduling_link")
       .eq("id",user.id).maybeSingle().then(({data,error})=>{
         if(active)setProfile(error||!data?false:data);
       });
@@ -63,7 +64,8 @@ export default function TutorSetup({user}){
   },[user.id]);
   const listed=(profile?.course_codes||[]).map(code=>({code,title:courses.find(c=>c.code===code)?.title||""}));
   const checks=[[!!profile?.bio?.trim(),"Profile introduction","Write a short bio"],
-    [!!listed.length,"Courses selected","Choose your courses"]];
+    [!!listed.length,"Courses selected","Choose your courses"],
+    [!!meetingUrl(profile?.scheduling_link),"Meeting link set","Add a meeting link"]];
   return <aside>
     <div className="row-title"><h2>My courses</h2>
       <Link className="link" to="/tutor/profile">Edit profile <Pencil/></Link></div>
@@ -75,6 +77,7 @@ export default function TutorSetup({user}){
       </li>)}
         <AvailabilityCheck/>
       </ul>
+      {!meetingUrl(profile.scheduling_link)&&<p className="meeting-note">Add a Google Meet or Zoom link to appear in search and receive new requests. Existing sessions are unchanged.</p>}
       <div className="photo-tip"><Avatar name={user.name} url="/me/photo/tutor" onState={setPhoto}/>
         {photo==="shared"?<Link to="/tutor/profile">Manage photo</Link>:
           <Link to="/tutor/profile">{photo==="empty"?"Add a photo":"Profile photo"} <small>(optional)</small></Link>}</div>

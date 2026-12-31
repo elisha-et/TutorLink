@@ -194,6 +194,7 @@ def check_availability_setup(browser):
     p.locator("input[type=password]").fill("synthetic-test")
     p.locator("input[type=password]").press("Enter")
     setup=p.locator(".checklist")
+    expect(setup.get_by_text("Add a meeting link")).to_have_attribute("href","/tutor/profile")
     link=setup.get_by_text("Set your availability")
     expect(link).to_have_attribute("href","/tutor/availability")
     assert len(reads)==2
@@ -317,6 +318,8 @@ def check_calendar(browser,role,width):
         if path=="/rest/v1/tutor_profiles":
             if req.method=="POST":return route.fulfill(status=204,headers=headers)
             return route.fulfill(json=[dict(course_codes=["MATH 156"],bio="Tutor")],headers=headers)
+        if path.endswith('/contact'):
+            return route.fulfill(json=dict(student={},tutor=dict(scheduling_link="https://meet.google.com/abc-defg-hij")),headers=headers)
         if path=="/help-requests":
             assert parse_qs(urlparse(req.url).query)["as_role"]==[role]
             return route.fulfill(json=data,headers=headers)
@@ -346,6 +349,11 @@ def check_calendar(browser,role,width):
     p.get_by_text("Review in calendar").click()
     expect(day.get_by_text("Approve new time")).to_be_visible()
     expect(day.get_by_text("Download .ics").last).to_be_visible()
+    day.get_by_text("View contact",exact=True).last.click()
+    meeting=day.locator("a[href^='https://meet.google.com']").last
+    expect(meeting).to_be_visible()
+    expect(meeting).to_have_text('Meeting link')
+    expect(meeting).to_have_attribute('rel','noreferrer')
     for theme in ["dark","light"]:
         p.get_by_role("button",name="Use "+theme+" mode").click()
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
