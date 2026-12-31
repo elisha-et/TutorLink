@@ -1,6 +1,8 @@
 """Authenticated PDF checks and independent course publication."""
 import os
 import threading
+from anyio import fail_after
+from starlette.requests import ClientDisconnect
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -11,6 +13,22 @@ from catalog import COURSES
 from sample_records import SAMPLES, sample
 
 worker = threading.BoundedSemaphore(1)
+UPLOAD_SECONDS = 20
+
+
+async def read_body(request, expected, raw):
+    try:
+        with fail_after(UPLOAD_SECONDS):
+            async for chunk in request.stream():
+                if len(raw)+len(chunk)>expected:
+                    raise HTTPException(413,'Invalid PDF size.')
+                raw.extend(chunk)
+    except TimeoutError:
+        raise HTTPException(408,'Upload timed out. Please try again.') from None
+    except ClientDisconnect:
+        raise HTTPException(400,'Upload interrupted.') from None
+    if len(raw)!=expected:
+        raise HTTPException(422,'Incomplete PDF.')
 
 
 class Selection(BaseModel):
@@ -81,22 +99,20 @@ def install(app, auth, database, has_role):
         if request.headers.get('content-type')!='application/pdf' or request.headers.get('content-encoding'):
             raise HTTPException(415,'Select a PDF.')
         size = request.headers.get('content-length','')
-        if not size.isdecimal() or len(size)>7 or not 1<=int(size)<=course_check.MAX_BYTES:
+        if (request.headers.get("transfer-encoding") or len(request.headers.getlist("content-length"))!=1
+                or not size.isdecimal() or len(size)>7 or not 1<=int(size)<=course_check.MAX_BYTES):
             raise HTTPException(413,'Use a PDF up to 3 MB.')
-        context = await run_in_threadpool(action,user,'reserve')
-        if context['email']!=user['email'].lower():
-            raise HTTPException(409,'Please sign in again.')
-        raw = bytearray()
-        async for chunk in request.stream():
-            if len(raw)+len(chunk)>int(size):
-                raise HTTPException(413,'Invalid PDF size.')
-            raw.extend(chunk)
-        if len(raw)!=int(size):
-            raise HTTPException(422,'Incomplete PDF.')
+        # Bound concurrent buffers as well as PDF workers, including slow uploads.
         if not worker.acquire(blocking=False):
             raise HTTPException(429,'Another check is running. Try again shortly.')
         usage = {}
+        raw = bytearray()
         try:
+            context = await run_in_threadpool(action,user,'reserve')
+            if context['email']!=user['email'].lower():
+                raise HTTPException(409,'Please sign in again.')
+            await read_body(request,int(size),raw)
+
             def process():
                 demo = bool(settings['samples'])
                 name,email = context['name'],context['email']

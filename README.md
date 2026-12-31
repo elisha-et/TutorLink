@@ -40,7 +40,7 @@ A peer-to-peer tutoring platform connecting Howard University students with veri
 - **FastAPI** - Python web framework
 - **Supabase** - Backend-as-a-Service (Auth, Database, Storage)
 - **OpenAI API** - AI-powered transcript verification
-- **PyMuPDF** - PDF processing for transcript uploads
+- **pypdf** - Isolated text PDF checks and fictional review samples
 - **Uvicorn** - ASGI server
 
 ### Database

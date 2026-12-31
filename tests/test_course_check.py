@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 import main
 import course_check as cc
-from sample_records import sample
+from sample_records import sample, text_pdf
 from test_api import db, client
 
 name = 'Avery Sample'
@@ -33,14 +33,40 @@ def test_bad_pdf(value):
         cc.read_pdf(value)
 
 
-def test_hidden_pdf():
-    import pymupdf
-    with pymupdf.open() as doc:
-        p=doc.new_page()
-        p.insert_text((35,45),'VISIBLE')
-        p.insert_text((35,80),'Hidden',render_mode=3)
-        with pytest.raises(HTTPException):
-            cc.read_pdf(doc.tobytes())
+def formatted_pdf(extra):
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, NameObject
+    base=text_pdf([[(35,45,'VISIBLE')]])
+    writer=PdfWriter(clone_from=BytesIO(base))
+    page=writer.pages[0]
+    stream=DecodedStreamObject()
+    stream.set_data(page.get_contents().get_data()+b'\n'+extra)
+    page[NameObject('/Contents')]=writer._add_object(stream)
+    out=BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize('extra',[
+    b'BT /F1 9 Tf 3 Tr 35 700 Td (Hidden) Tj ET',
+    b'BT /F1 9 Tf 1 g 35 700 Td (White) Tj ET',
+    b'BT /F1 9 Tf 35 797 Td (Overlap) Tj ET',
+    b'BT /F1 9 Tf 590 300 Td (Off Page) Tj ET',
+    b'BT /F1 5 Tf 35 300 Td (Small) Tj ET',
+    b'0 0 40 20 re W n', b'0 0 40 20 re f', b'20 797 m 500 797 l S',
+])
+def test_hidden_pdf(extra):
+    with pytest.raises(HTTPException):
+        cc.read_pdf(formatted_pdf(extra))
+
+
+def test_table_geometry_and_pagination():
+    assert cc.read_pdf(formatted_pdf(b'0.5 w 20 740 m 500 740 l S BT /F1 10 Tf 35 700 Td [(Two) -600 (words)] TJ ET'))==['VISIBLE\nTwo words']
+    with pytest.raises(HTTPException):
+        cc.read_pdf(text_pdf([[(30,30,'Text')]]*13))
+    with pytest.raises(HTTPException):
+        cc.read_pdf(text_pdf([[(30,30,'Text')]])+b'\n%%EOF')
 
 
 def test_conflicts_and_identity():
@@ -234,3 +260,94 @@ def test_luna_pdf_upload(db,monkeypatch):
     assert response['diagnostic']['total_tokens']==17 and not response['published']
     assert model.call_args.kwargs['json']['input']=='[["MATH 156", "B"], ["MATH 157", "B-"]]'
     assert calls[-1][1]['method']=='assisted'
+
+
+def test_reader_limits_and_permissions():
+    import subprocess
+    import sys
+    script = """
+import errno, os, socket
+from pdf_reader import restrict
+restrict()
+for fn in (lambda: os.open('/dev/null', os.O_RDONLY), lambda: socket.socket()):
+    try:
+        fn()
+    except PermissionError as exc:
+        assert exc.errno == errno.EPERM
+    else:
+        raise AssertionError()
+print('restricted')
+"""
+    result = subprocess.run([sys.executable, "-B", "-c", script], env={"PYTHONPATH": "api"},
+                            timeout=7, capture_output=True, check=True)
+    assert result.stdout.strip()==b"restricted"
+
+
+def test_worker_unavailable(monkeypatch):
+    monkeypatch.setattr(cc.subprocess, 'run', Mock(return_value=Mock(returncode=78)))
+    with pytest.raises(HTTPException) as error:
+        cc.read_pdf(b"%PDF-1.7\\n%%EOF")
+    assert error.value.status_code==503
+
+
+def test_upload_backpressure_and_limits(db,monkeypatch):
+    import evidence_routes as routes
+    monkeypatch.setattr(main.app.state,'synthetic_evidence',True,raising=False)
+    db.auth.get_user.return_value.user.email=email
+    assert client.post(path,content=b'x',headers={**headers,'content-length':'3145729'}).status_code==413
+    assert client.post(path,content=b'x',headers={**headers,'content-encoding':'gzip'}).status_code==415
+    with routes.worker:
+        assert client.post(path,content=b'x',headers=headers).status_code==429
+    db.rpc.assert_not_called()
+    db.rpc.return_value.execute.return_value.data='limit'
+    assert client.post(path,content=b'x',headers=headers).status_code==429
+    db.rpc.return_value.execute.return_value.data={'email':email}
+    assert client.post(path,content=b'x',headers={**headers,'content-length':'2'}).status_code==422
+    assert client.post(path,content=b'xx',headers={**headers,'content-length':'1'}).status_code==413
+    assert all(call.args[1]['operation']=='reserve' for call in db.rpc.call_args_list)
+
+
+def test_slow_upload(monkeypatch):
+    import asyncio
+    import evidence_routes as routes
+    monkeypatch.setattr(routes,'UPLOAD_SECONDS',0.02)
+    class Slow:
+        async def stream(self):
+            yield b'a'
+            await asyncio.sleep(2)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(routes.read_body(Slow(),10,bytearray()))
+    assert error.value.status_code==408
+
+
+def test_local_only_period_variant(db,monkeypatch):
+    # Construct a second fictional layout in memory. No PDF from a user is involved.
+    lines=['Fictional validation fixture', 'Prepared On: May 20, 2026', 'Student Name: Avery Sample',
+           'Student ID: 000000000', 'Date of Birth: Fictional', 'Academic Period Spring 2026',
+           'Course Course Title', 'Credits Grade Quality Points Repeated',
+           'MATH-156 Calculus I 3.000 B 9.000 No', 'MATH 157 Calculus II 3 B- 8.01',
+           'CHEM 003 Gen Chemistry I 3 In Progress 0.00', 'End of Transcript', 'Page 1 of 1']
+    data=text_pdf([[(40,50+24*i,line) for i,line in enumerate(lines)]],face='Helvetica',size=9)
+    monkeypatch.setattr(main.app.state,'synthetic_evidence',False,raising=False)
+    monkeypatch.delenv('ENABLE_COURSE_EVIDENCE',raising=False)
+    monkeypatch.delenv('ENABLE_LUNA_CHECK',raising=False)
+    monkeypatch.setenv('OPENAI_API_KEY','fixture')
+    model=Mock()
+    monkeypatch.setattr(cc.httpx,'post',model)
+    db.auth.get_user.return_value.user.email=email
+    assert client.post(path,content=data,headers=headers).status_code==503
+    assert client.get(path+'/sample/periods').status_code==404
+    monkeypatch.setenv('ENABLE_COURSE_EVIDENCE','true')
+    assert client.post(path,content=data,headers={**headers,'X-Transcript-Consent':'luna'}).status_code==400
+    db.rpc.assert_not_called()
+    reserve={'name':name,'email':email,'binding':'fixture','revision':2}
+    state={'eligible':['MATH 156'],'published':[],'revision':3,'offered':['MATH 156']}
+    db.rpc.return_value.execute.side_effect=[Mock(data=reserve),Mock(data=state)]
+    result=client.post(path,content=data,headers=headers)
+    assert result.status_code==200
+    assert result.json()['passed']==['MATH 156'] and result.json()['ineligible']==['MATH 157']
+    assert result.json()['skipped']==1 and not result.json()['published']
+    assert 'no-store' in result.headers['cache-control']
+    assert db.rpc.call_args.args[1]['method']=='local'
+    model.assert_not_called()
+    db.storage.from_.assert_not_called()
