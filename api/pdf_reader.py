@@ -1,4 +1,6 @@
 """Short-lived worker. Only stdin and stdout, no application credentials."""
+import ctypes
+import errno
 import json
 import resource
 import sys
@@ -6,7 +8,7 @@ import sys
 resource.setrlimit(resource.RLIMIT_AS, (320 << 20, 320 << 20))
 resource.setrlimit(resource.RLIMIT_CPU, (4, 4))
 resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
 
 import pymupdf as pdf
 
@@ -60,7 +62,41 @@ def pages(raw):
         return out
 
 
-try:
-    print(json.dumps(pages(sys.stdin.buffer.read(3*1024*1024+1))))
-except Exception:
-    sys.exit(1)
+def restrict():
+    """Linux only. After imports, prohibit opening files, processes and network I/O.
+    Fail closed before reading stdin when the runtime cannot enforce this policy.
+    """
+    lib = ctypes.CDLL("libseccomp.so.2")
+    ptr, number, action = ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32
+    lib.seccomp_init.argtypes = [action]
+    lib.seccomp_init.restype = ptr
+    lib.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
+    lib.seccomp_rule_add.argtypes = [ptr, action, number, ctypes.c_uint]
+    lib.seccomp_load.argtypes = [ptr]
+    lib.seccomp_release.argtypes = [ptr]
+    ctx = lib.seccomp_init(0x00050000 | errno.EPERM)  # SCMP_ACT_ERRNO
+    if not ctx:
+        raise RuntimeError()
+    try:
+        for call in (b"read write close fstat lseek brk mmap munmap mremap mprotect "
+                     b"madvise futex clock_gettime gettimeofday getpid gettid getrandom "
+                     b"rt_sigaction rt_sigprocmask rt_sigreturn sigaltstack exit exit_group").split():
+            nr = lib.seccomp_syscall_resolve_name(call)
+            if nr < 0 or lib.seccomp_rule_add(ctx, 0x7fff0000, nr, 0):  # SCMP_ACT_ALLOW
+                raise RuntimeError()
+        # libseccomp sets no_new_privs before installing the filter.
+        if lib.seccomp_load(ctx):
+            raise RuntimeError()
+    finally:
+        lib.seccomp_release(ctx)
+
+
+if __name__ == "__main__":
+    try:
+        restrict()
+    except Exception:
+        sys.exit(78)
+    try:
+        print(json.dumps(pages(sys.stdin.buffer.read(3*1024*1024+1)),ensure_ascii=False))
+    except Exception:
+        sys.exit(1)

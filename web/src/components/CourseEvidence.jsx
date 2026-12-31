@@ -82,7 +82,7 @@ export default function CourseEvidence({courses}){
   const dirty=selection.length!==state.published.length || selection.some(c=>!state.published.includes(c));
   return <section className="form-card evidence" aria-labelledby="evidence-title">
     <h2 id="evidence-title"><FileCheck2 aria-hidden="true"/> Course verification</h2>
-    <p>Upload your Howard transcript to earn course badges for grades of B or higher. TutorLink discards your PDF immediately after checking it.</p>
+    <p>Upload your Howard transcript to earn course badges for grades of B or higher. TutorLink checks it in memory on its server and discards the PDF.</p>
     {preview && <details className="samples">
       <summary>Preview only · Fictional transcripts</summary>
       <p>Use Avery for Luna. Download a sample and choose it below. All other samples run locally. Never use a real record here.</p>
@@ -98,7 +98,7 @@ export default function CourseEvidence({courses}){
             setLunaSample(preview&&!!e.target.files[0]?.name.startsWith("synthetic-luna"));}}/>
       </label>
       <label className="check"><input required type="checkbox" disabled={busy} checked={consent} onChange={e=>allow(e.target.checked)}/>
-        I agree to the name and course check and private storage of my eligibility.</label>
+        I agree to a full-name match and course check. TutorLink saves my eligibility privately, without exact grades.</label>
       {state.ai&&(!preview||lunaSample)&&<>
         <label className="check"><input type="checkbox" disabled={busy} checked={ai} onChange={e=>assist(e.target.checked)}/>
           {preview?"For this sample, send only fictional course codes and grades to OpenAI GPT-6 Luna.":"Allow a second check by OpenAI GPT-6 Luna when needed. Only course codes and grades are sent."}</label>
@@ -110,7 +110,7 @@ export default function CourseEvidence({courses}){
     {feedback}
     {!!state.eligible.length&&<>
       <h3>Public course badges</h3>
-      <p>Choose badges to show. Your exact grades stay private. A lower grade on a recheck removes that course’s badge.</p>
+      <p>Each badge you publish tells others you earned at least a B based on your own upload. Howard has not authenticated the record. A lower grade on a recheck removes that course’s badge.</p>
     </>}
     {state.eligible.map(code=>{
       const offered=state.offered.includes(code);

@@ -26,11 +26,23 @@ def read_pdf(raw):
     if not raw.startswith(b'%PDF-') or not raw.rstrip().endswith(b'%%EOF') or len(raw)>MAX_BYTES:
         raise HTTPException(422, BAD_FILE)
     try:
-        result = subprocess.run(
-            [sys.executable, '-I', '-B', str(Path(__file__).with_name('pdf_reader.py').resolve())],
-            env={'LANG':'C.UTF-8'}, cwd='/', input=raw, timeout=7, check=True,
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        return json.loads(result.stdout)
+        # Anonymous, bounded output. Never pass a filesystem path or credentials.
+        with os.fdopen(os.memfd_create("reader-output"),"w+b") as out:
+            result = subprocess.run(
+                [sys.executable, '-I', '-B', str(Path(__file__).with_name('pdf_reader.py').resolve())],
+                env={'LANG':'C.UTF-8'}, cwd='/', input=raw, timeout=7,
+                stdout=out, stderr=subprocess.DEVNULL)
+            if result.returncode == 78:
+                raise HTTPException(503,"Secure document processing is unavailable. Try again later.")
+            result.check_returncode()
+            out.seek(0)
+            pages=json.loads(out.read(1 << 20))
+            if (not isinstance(pages,list) or not 1<=len(pages)<=12 or
+                    any(not isinstance(s,str) or not 1<=len(s)<=12000 for s in pages)):
+                raise ValueError()
+            return pages
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(422, BAD_FILE) from None
 
