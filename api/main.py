@@ -8,7 +8,6 @@
 # Note: Auth is handled by Supabase, not this API
 
 import scheduling as sched
-import meeting
 from datetime import date
 from fastapi import FastAPI, Depends, HTTPException, Header, Query
 from fastapi.responses import FileResponse
@@ -226,8 +225,6 @@ def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
         raise HTTPException(503, "Tutor search unavailable. Please retry.")
 
 
-    ready = meeting.ready(supabase, [t["tutor_id"] for t in results])
-    results = [t for t in results if t["tutor_id"] in ready]
     if day:
         times = sched.find(supabase, [t["tutor_id"] for t in results], day, 1, minutes, at)
         results = [dict(t, first_slot=times[t["tutor_id"]][0]) for t in results if times.get(t["tutor_id"])]
@@ -238,7 +235,7 @@ def search_tutors(course: Optional[str] = None, subject: Optional[str] = None,
 def get_tutor(tutor_id: str, viewer: Optional[str] = Depends(viewer_id)):
     try:
         row = supabase.table("course_tutors").select(FIELDS).eq("id", tutor_id).single().execute().data
-        if row["id"] == viewer or row["id"] not in meeting.ready(supabase,[row["id"]]):
+        if row["id"] == viewer:
             raise HTTPException(404, "Tutor not found")
         return with_ratings([public_tutor(row)])[0]
     except Exception:
@@ -291,7 +288,6 @@ def create_help_request(
             raise HTTPException(400, "Select an existing listing from this tutor")
     if not body.start:
         raise HTTPException(400, "Choose a time on the tutor’s calendar. Reload if necessary.")
-    meeting.require(supabase, str(body.tutor_id), student_id)
     return sched.action(supabase, student_id, "request", dict(
         tutor_id=str(body.tutor_id), subject=label, course_code=code, description=body.description,
         start=body.start.isoformat(), minutes=body.minutes))
@@ -729,8 +725,7 @@ def slots(tutor_id: uuid.UUID, response: Response, day: date | None = None,
 @app.post("/sessions/{req_id}")
 def session_action(req_id: uuid.UUID, body: sched.Action, user: dict = Depends(get_current_user)):
     actor = user["sub"]
-    row = sched.require_role(supabase, req_id, actor, get_user_roles(actor))
-    meeting.check_confirmation(supabase,row,body.op,actor)
+    sched.require_role(supabase, req_id, actor, get_user_roles(actor))
     if body.op == "propose" and (not body.start or not body.minutes):
         raise HTTPException(400, "Choose a time and duration.")
     return sched.action(supabase, actor, body.op, dict(id=str(req_id),

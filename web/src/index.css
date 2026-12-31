@@ -342,5 +342,3 @@ nav [aria-current] {color:var(--accent);text-decoration:underline;text-underline
 .badge-legend { display:flex; align-items:flex-start; gap:7px; margin:12px 0 20px; color:var(--muted); font-size:13px; max-width:66ch }
 .badge-legend svg { flex:none; margin-top:1px; color:var(--good) }
 .evidence .samples:not([open]) { background:none; padding:0; margin:14px 0 18px }
-.meeting-note { display:block; font-size:14px; font-weight:400; color:var(--muted); line-height:1.5 }
-.meeting-note strong { color:var(--accent) }
