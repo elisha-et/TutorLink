@@ -14,6 +14,7 @@ def db(monkeypatch):
     user.id = "t"
     user.email_confirmed_at = True
     monkeypatch.setattr(main, "get_user_roles", lambda _: ["tutor", "student"])
+    mock.table().select().in_().filter().execute().data=[{"id":"t"},{"id":"other"}]
     mock.rpc.return_value.execute.return_value.data=True
     return mock
 
@@ -140,6 +141,7 @@ def test_exact_search(db):
 def test_course_request(db,monkeypatch):
     from uuid import uuid4
     tutor=str(uuid4())
+    db.table().select().in_().filter().execute().data=[{"id":tutor}]
     row=dict(id=tutor, course_codes=["CHEM 141"])
     db.table().select().eq().execute().data=[row]
     db.rpc.return_value.execute.return_value.data=dict(id="new", status="pending")
@@ -317,6 +319,7 @@ def test_dual_role_cannot_request_self(db):
     from uuid import uuid4
     uid=str(uuid4())
     db.auth.get_user.return_value.user.id=uid
+    db.table().select().in_().filter().execute().data=[{"id":uid},{"id":"other"}]
     me=dict(id=uid,course_codes=["MATH 156"])
     other=dict(id="other",course_codes=["MATH 156"])
     q=db.table().select()
@@ -498,3 +501,48 @@ def test_private_meeting(db):
     for status in ('pending','closed','declined'):
         db.table().select().eq().single().execute().data['status']=status
         assert client.get('/help-requests/1/contact').status_code==403
+
+
+def test_meeting_required_for_listing_and_new_requests(db):
+    from uuid import uuid4
+    tutor=str(uuid4())
+    row=dict(id=tutor,course_codes=['MATH 156'])
+    q=db.table().select()
+    q.execute().data=q.eq().execute().data=[row]
+    q.eq().single().execute().data=row
+    ready=q.in_().filter().execute()
+    ready.data=[]
+    db.rpc.reset_mock()
+    public=TestClient(main.app)
+    assert public.get('/tutors/search').json()==[]
+    assert public.get('/tutors/'+tutor).status_code==404
+    request=dict(tutor_id=tutor,course_code='MATH 156',start='2027-01-03T14:00:00Z')
+    assert client.post('/help-requests',json=request).status_code==409
+    db.rpc.assert_not_called()
+    ready.data=[dict(id=tutor)]
+    db.rpc.return_value.execute.return_value.data={}
+    assert public.get('/tutors/search').json()[0]['tutor_id']==tutor
+    assert 'scheduling_link' not in public.get('/tutors/'+tutor).text
+    assert client.post('/help-requests',json=request).status_code==200
+
+
+@pytest.mark.parametrize('op',['accept','approve'])
+def test_meeting_recheck_and_grandfathering(db,op):
+    row=dict(student_id='s',tutor_id='t',status='pending',booking={'revision':1},
+             created_at='2027-01-01T00:00:00+00:00')
+    q=db.table().select()
+    q.eq().limit().execute().data=[row]
+    q.in_().filter().execute().data=[]
+    db.rpc.return_value.execute.return_value.data={'status':'accepted'}
+    db.rpc.reset_mock()
+    def act():
+        return client.post('/sessions/00000000-0000-0000-0000-000000000001',json=dict(op=op,revision=1))
+    assert act().status_code==409
+    db.rpc.assert_not_called()
+    row['status']='accepted'
+    assert act().status_code==200
+    row.update(status='pending',created_at='2026-12-30T20:00:00+00:00')
+    assert act().status_code==200
+    row.update(created_at='2027-01-01T00:00:00+00:00')
+    q.in_().filter().execute().data=[{'id':'t'}]
+    assert act().status_code==200

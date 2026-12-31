@@ -21,6 +21,7 @@ export default function TutorProfile() {
   const [codes, setCodes] = useState(null);
   const [legacy, setLegacy] = useState([]);
   const [draft, setDraft] = useState("");
+  const [savedCourses,setSavedCourses] = useState([]);
   const [originalLink,setOriginalLink]=useState("");
   const [meetingLink, setMeetingLink] = useState("");
   const [saved,resetEvidence] = useState(0);
@@ -69,6 +70,7 @@ export default function TutorProfile() {
         if (tutorProfile) {
           setBio(tutorProfile.bio || "");
           setCodes(tutorProfile.course_codes);
+          setSavedCourses(tutorProfile.course_codes||[]);
           setLegacy(tutorProfile.subjects || []);
           setOriginalLink(tutorProfile.scheduling_link || "");
           setMeetingLink(tutorProfile.scheduling_link || "");
@@ -84,6 +86,11 @@ export default function TutorProfile() {
     loadProfile();
   }, [user]);
 
+  const link=meetingLink.trim();
+  const missing=!meetingUrl(link);
+  const changedLink=link!==originalLink;
+  const addingCourse=(codes||[]).some(code=>!savedCourses.includes(code));
+  const blocked=missing && (changedLink || addingCourse);
   async function onSubmit(e) {
     e.preventDefault();
     setMsg("");
@@ -98,9 +105,8 @@ export default function TutorProfile() {
       return;
     }
 
-    const link=meetingLink.trim();
-    if(link && link!==originalLink && !meetingUrl(link)){
-      setErr("Enter a secure Google Meet or Zoom meeting link, or leave it blank.");
+    if(blocked){
+      document.getElementById("meeting-link")?.focus();
       return;
     }
     setSaving(true);
@@ -125,14 +131,15 @@ export default function TutorProfile() {
           id: user.id,
           bio: bio.trim(),
           course_codes: codes,
-          scheduling_link: link || null,
+          ...(changedLink ? {scheduling_link: link} : {}),
         });
 
       if (tutorError) throw tutorError;
 
+      setSavedCourses(codes||[]);
       setOriginalLink(link);
       resetEvidence(n=>n+1);
-      setMsg("Profile saved successfully!");
+      setMsg(missing ? "Changes saved. Add a meeting link to complete setup." : "Profile saved successfully!");
       await refreshProfile();
     } catch (e) {
       setErr(e?.message || "Failed to save profile");
@@ -234,19 +241,21 @@ export default function TutorProfile() {
           </label>
 
           <label className="label">
-            <span>Meeting link (optional)</span>
+            <span>Meeting link (required)</span>
             <input
               className="input"
               placeholder="https://meet.google.com/abc-defg-hij"
-              inputMode="url" autoComplete="off" aria-label="Meeting link"
+              id="meeting-link" inputMode="url" autoComplete="off" aria-label="Meeting link"
+              aria-required="true" aria-invalid={missing} aria-describedby="meeting-help"
               value={meetingLink}
               onChange={(e) => setMeetingLink(e.target.value)}
               disabled={saving}
             />
-            <span style={{ fontSize: "12px", color: "var(--muted)" }}>
-              Paste a Google Meet or Zoom link you created. Students can see it in View contact after you accept. This same link is shared across your sessions, so use a waiting room or admit guests individually.
-              {originalLink && meetingLink===originalLink && !meetingUrl(originalLink) &&
-                <strong> Your earlier link is saved but hidden. Replace it with a meeting link to share it.</strong>}
+            <span id="meeting-help" className="meeting-note" aria-live="polite">
+              {missing&&<strong>{link?"Enter a valid HTTPS Google Meet or Zoom meeting link.":"Add a meeting link to appear in search and take new bookings."} </strong>}
+              {missing && !changedLink && !addingCourse && "You can save other edits while your listing is hidden. "}
+              {addingCourse && missing && "A link is required to add courses. "}
+              Use a recurring Google Meet or Zoom link. Students see it only after acceptance. Admit guests individually.
             </span>
           </label>
 

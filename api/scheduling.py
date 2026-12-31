@@ -123,7 +123,7 @@ def action(db, actor, op, payload):
 
 def require_role(db, req_id, actor, roles):
     rows = read_calendar(lambda: db.table("help_requests").select(
-        "student_id,tutor_id,status,booking,course_code"
+        "student_id,tutor_id,status,booking,course_code,created_at"
     ).eq("id", str(req_id)).limit(1).execute().data)
     if not rows or not rows[0]["booking"] or not any(
         role in roles and rows[0][role+"_id"] == actor for role in ("student", "tutor")

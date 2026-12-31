@@ -194,6 +194,7 @@ def check_availability_setup(browser):
     p.locator("input[type=password]").fill("synthetic-test")
     p.locator("input[type=password]").press("Enter")
     setup=p.locator(".checklist")
+    expect(setup.get_by_text("Add a meeting link")).to_have_attribute("href","/tutor/profile")
     link=setup.get_by_text("Set your availability")
     expect(link).to_have_attribute("href","/tutor/availability")
     assert len(reads)==2
