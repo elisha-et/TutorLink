@@ -82,7 +82,7 @@ export default function CourseEvidence({courses}){
   const dirty=selection.length!==state.published.length || selection.some(c=>!state.published.includes(c));
   return <section className="form-card evidence" aria-labelledby="evidence-title">
     <h2 id="evidence-title"><FileCheck2 aria-hidden="true"/> Course verification</h2>
-    <p>Upload your Howard transcript to earn course badges for grades of B or higher. TutorLink checks it in memory on its server and discards the PDF.</p>
+    <p>Upload your Howard transcript to earn course badges for grades of B or higher.</p>
     {preview && <details className="samples">
       <summary>Preview only · Fictional transcripts</summary>
       <p>Use Avery for Luna. Download a sample and choose it below. All other samples run locally. Never use a real record here.</p>
@@ -97,6 +97,8 @@ export default function CourseEvidence({courses}){
           onChange={e=>{allow(false);assist(false);fail("");say("");
             setLunaSample(preview&&!!e.target.files[0]?.name.startsWith("synthetic-luna"));}}/>
       </label>
+      <small>TutorLink checks your PDF in memory on Render and discards it. Hosting logs may be retained. This is a self-upload check, not official Howard verification.</small>
+      <small>Use only your own record. Don’t upload government IDs, Social Security numbers, financial or medical information.</small>
       <label className="check"><input required type="checkbox" disabled={busy} checked={consent} onChange={e=>allow(e.target.checked)}/>
         I agree to a full-name match and course check. TutorLink saves my eligibility privately, without exact grades.</label>
       {state.ai&&(!preview||lunaSample)&&<>
